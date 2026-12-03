@@ -104,8 +104,8 @@ Beş kontrol tipi (`app/models/enums.py`): `organization`, `source`, `need`, `am
 `freshness`.
 
 1. `POST /api/v1/needs` → ihtiyaç `SUBMITTED`; 5 kontrol `pending` oluşturulur.
-2. Reviewer kontrolleri işaretler: `POST /needs/{id}/checks/{type}/{status}`.
-3. Reviewer karar verir: `POST /needs/{id}/review` (`approved`, `rejected`, `modified`).
+2. Reviewer kontrolleri işaretler: `POST /api/v1/needs/{id}/checks/{type}/{status}`.
+3. Reviewer karar verir: `POST /api/v1/needs/{id}/review` (`approved`, `rejected`, `modified`).
 4. `approved` + tüm kontroller `passed` → `VERIFIED`.
 5. `VERIFIED` ihtiyaç föy/export ve impact için uygundur; public liste ucu v0.1'de
    422 döner (§14.2).
@@ -162,7 +162,8 @@ Beş kontrol tipi (`app/models/enums.py`): `organization`, `source`, `need`, `am
 `event_metadata`.
 
 Public uçta sayfalama imleç tabanlıdır: `limit` varsayılan 20, üst sınır 100; imleç
-`created_at|id` çiftinin base64'üdür.
+`created_at|id` çiftinin URL-safe base64'üdür (padding atılır). Sözleşme budur; uç
+v0.1'de rota gölgelemesi nedeniyle 422 döner (§14.2).
 
 ### 7.2 Yanıt gövdeleri
 
@@ -301,8 +302,9 @@ amaçlıdır.
   Router'daki `PII_DETECTED` dalı bu nedenle ulaşılamaz. Hedef 422.
 - **`GET /api/v1/needs/public` 422 döner.** `/{need_id}` route'u daha önce kayıtlı
   olduğu için `/public` yolunu gölgeler.
-- **Okuma uçlarında kimlik doğrulama yoktur.** `GET /organizations/{id}`,
-  `GET /needs/{id}`, `GET /needs/{id}/dossier|export` UUID bilen herkese açıktır.
+- **Okuma uçlarında kimlik doğrulama yoktur.** `GET /api/v1/organizations/{id}`,
+  `GET /api/v1/needs/{id}`, `GET /api/v1/needs/{id}/dossier|export` UUID bilen herkese
+açıktır.
 - **`source_snapshot_id` doğrulanmaz.** İstemci var olmayan bir UUID gönderirse FK
   ihlali 500 üretir; `SourceSnapshot` tablosunda `organization_id` yoktur.
 - **`source_type` serbest `str`'dir.** Geçersiz değer 500 üretir; ayrıcalıklı değerler
