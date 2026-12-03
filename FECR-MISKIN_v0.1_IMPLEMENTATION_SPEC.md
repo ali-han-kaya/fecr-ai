@@ -224,11 +224,11 @@ Başlıca kodlar (tam liste `app/utils/errors.py`):
 ## 9. Idempotency semantiği
 
 - Başlık: `Idempotency-Key`, opsiyonel; yalnız `POST /api/v1/needs` okur.
-- Biçim: 16–255 karakter; `[A-Za-z0-9_-]`.
+- Biçim: 16–255 karakter; harf/rakam (`str.isalnum()`, Unicode dahil) veya `-`/`_`.
 - Davranış: aynı anahtar 24 saat içinde tekrar gelirse orijinal yanıt gövdesi ve durum
   kodu döner; yeni kayıt oluşmaz.
-- Kapsam: v0.1'de anahtar globaldir (organizasyon veya uç bazında kapsanmaz); PK yalnız
-  `key` alanıdır. Bkz. §14.2.
+- Kapsam: sorgu `(key, endpoint)` üzerinden yapılır; v0.1'de bu başlığı okuyan tek uç
+  `POST /api/v1/needs` olduğu için etkide globaldir. PK yalnız `key` alanıdır. Bkz. §14.2.
 
 ## 10. Snapshot ve provenance modeli
 
@@ -267,7 +267,7 @@ v0.1'de okunup davranışı **değiştirmeyen** değişkenler: `API_KEY`,
   yoktur.
 - **Rate limit:** 60/dk/IP (`/health` ve `/` hariç) + inceleme, kontrol ve impact
   uçlarında 8/dk. Limit süreç-içidir; çoklu worker'da paylaşılmaz.
-- **Başlıklar:** HSTS, `X-Frame-Options: DENY`, `CSP: default-src 'none'`,
+- **Başlıklar:** HSTS, `X-Frame-Options: DENY`, `CSP: default-src 'none'; frame-ancestors 'none'`,
   `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`.
 - **CORS:** geliştirmede `*`; prod'da `*` yasak ve placeholder origin'e düşülür.
 - **Prod guard:** varsayılan admin anahtarıyla açılış engellenir.
@@ -310,8 +310,10 @@ açıktır.
   ihlali 500 üretir; `SourceSnapshot` tablosunda `organization_id` yoktur.
 - **`source_type` serbest `str`'dir.** Geçersiz değer 500 üretir; ayrıcalıklı değerler
   (`admin_provided`, `system_generated`) istemci tarafından gönderilebilir.
-- **Idempotency anahtarı globaldir.** PK yalnız `key` alanıdır; aynı anahtar başka bir
-  organizasyon adına gönderilirse ilk yanıt gövdesi döner.
+- **Idempotency anahtarı etkide globaldir.** PK yalnız `key` alanıdır ve sorgu
+  `(key, endpoint)` üzerinden yapılır; v0.1'de başlığı okuyan tek uç `POST /api/v1/needs`
+  olduğu için aynı anahtar başka bir organizasyon adına gönderilirse ilk yanıt gövdesi
+  döner.
 - **PII yalnız `requester_ref`'te denetlenir.** `title` ve `description` serbest
   metindir; ihtiyaç detayında ve föyde döner.
 - **Test kapsamı kısmi.** Sağlık/metrik uçlarında `TestClient` testleri vardır; domain
