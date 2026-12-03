@@ -107,8 +107,9 @@ Beş kontrol tipi (`app/models/enums.py`): `organization`, `source`, `need`, `am
 2. Reviewer kontrolleri işaretler: `POST /api/v1/needs/{id}/checks/{type}/{status}`.
 3. Reviewer karar verir: `POST /api/v1/needs/{id}/review` (`approved`, `rejected`, `modified`).
 4. `approved` + tüm kontroller `passed` → `VERIFIED`.
-5. `VERIFIED` ihtiyaç föy/export ve impact için uygundur; public liste ucu v0.1'de
-   422 döner (§14.2).
+5. Föy/export her aşamada açıktır (yalnız ihtiyaç yoksa 404); impact yalnız `VERIFIED`
+   ihtiyaç + aynı ihtiyaca ait `HumanReview` ile yazılır. Public liste ucu v0.1'de 422
+   döner (§14.2).
 
 ## 7. API sözleşmesi
 
