@@ -15,12 +15,24 @@ Meta AI → Minimax → **ULTRA**:
 
 ## 11 Invariant
 
-Kodda enforce — `app/services/state_machine.py`, `app/utils/pii.py`, `app/routers/*`:
+Kanonik numaralandırma — kodla birebir. Ayrıntılı sözleşme:
+`FECR-MISKIN_v0.1_IMPLEMENTATION_SPEC.md` §4. Tüm testler `tests/test_invariants.py` içinde.
 
-1. PII minimization (requester_ref 3 regex)
-2. Provenance (source_url + snapshot hash)
-3. State machine deterministik (VERIFIED sadece human + tüm checks)
-4-11. Demo isolation, idempotency, partner guard, freshness, vb. — bkz `FECR-MISKIN_v0.1_IMPLEMENTATION_SPEC.md`
+| # | Invariant | Kod (dosya:satır) | Doğrulayan test |
+|---|---|---|---|
+| 1 | PII minimization | `app/utils/pii.py:38-68`; `app/schemas/need.py:31-43`; `app/routers/needs.py:48-51` | `test_invariant_01_pii_minimization` |
+| 2 | Provenance | `app/utils/source.py:24-26,44-84`; `app/schemas/need.py:26`; `app/routers/public.py:75-83` | `test_invariant_02_provenance` |
+| 3 | Deterministik durum makinesi | `app/services/state_machine.py:20-36,49-51` | `test_invariant_03_state_machine` |
+| 4 | Doğrulama bütünlüğü | `app/services/verification.py:16-34`; `app/routers/reviews.py:99-105` | `test_invariant_04_verification_integrity` |
+| 5 | Tazelik | `app/services/state_machine.py:39-46`; `app/routers/reviews.py:27-39` | `test_invariant_05_freshness` |
+| 6 | İnsan kapısı | `app/routers/reviews.py:90-115`; `app/services/state_machine.py:49-51` | `test_invariant_06_human_gate` |
+| 7 | Kaynak URL zorunlu | `app/schemas/need.py:26`; `app/routers/needs.py:44-46` | `test_invariant_07_source_url_required` |
+| 8 | Idempotency | `app/utils/idempotency.py:13-61`; `app/routers/needs.py:31-37,89-92` | `test_invariant_08_idempotency` |
+| 9 | Demo izolasyonu | `app/routers/public.py:23,33-40` | `test_invariant_09_demo_isolation` |
+| 10 | Etki kanıtı | `app/routers/impact.py:40-51` | `test_invariant_10_impact_evidence` |
+| 11 | Partner guard | `app/schemas/organization.py:8-12`; `app/routers/organizations.py:24-37,73-78` | `test_invariant_11_partner_guard` |
+
+`KAPSAMLI_KONTROL_RAPORU_2026-08-30.md` §2 tarihsel numaralandırmadır; kanonik liste bu tablodur.
 
 ## Çalıştırma
 

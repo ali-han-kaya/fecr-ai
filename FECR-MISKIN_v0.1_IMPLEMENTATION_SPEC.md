@@ -65,9 +65,9 @@ ENUM'lar: `need_status`, `check_type`, `check_status`, `decision_type`, `action_
 |---|---|---|---|
 | 1 | PII minimization | `app/utils/pii.py`; `app/schemas/need.py:31-43`; savunma dalı `app/routers/needs.py:48-51` | **500** (`ValueError` serileştirme hatası); hedef 422 — bkz §14.2 |
 | 2 | Provenance | `source_url` zorunlu; SHA-256 `content_hash`; `fetch_status` (`app/utils/source.py:24-84`) | `auto_failed` + URL hash'ine düşüş |
-| 3 | Deterministik durum makinesi | `VALID_TRANSITIONS` + `can_transition`; tazelik dalı istisna (`app/services/state_machine.py:18-34`, `app/routers/reviews.py:27-39`) | `409 INVALID_STATE_TRANSITION`; tazelik dalı `409 NEED_EXPIRED` |
+| 3 | Deterministik durum makinesi | `VALID_TRANSITIONS` + `can_transition`; tazelik dalı istisna (`app/services/state_machine.py:20-36`, `app/routers/reviews.py:27-39`) | `409 INVALID_STATE_TRANSITION`; tazelik dalı `409 NEED_EXPIRED` |
 | 4 | Doğrulama bütünlüğü | `ensure_checks_exist` 5 tipi oluşturur; `all_checks_passed` en az 5 kaydın tamamının `passed` olduğunu denetler (`app/services/verification.py:16-34`) | `400 CHECKS_NOT_PASSED` |
-| 5 | Tazelik | `is_fresh`, 7 gün; inceleme anında (`app/services/state_machine.py:37-44`, `app/routers/reviews.py:27-39`) | `409 NEED_EXPIRED` |
+| 5 | Tazelik | `is_fresh`, 7 gün; inceleme anında (`app/services/state_machine.py:39-46`, `app/routers/reviews.py:27-39`) | `409 NEED_EXPIRED` |
 | 6 | İnsan kapısı | `VERIFIED` yalnız `review_need` + `decision=approved` içinde yazılır (`app/routers/reviews.py:99-115`) | `409 NOT_IN_REVIEWABLE_STATE` |
 | 7 | Kaynak URL zorunlu | `HttpUrl` şeması; savunma dalı `app/routers/needs.py:44-46` | şema `422`; `400 SOURCE_URL_REQUIRED` dalı pratikte ulaşılamaz |
 | 8 | Idempotency | 16–255 karakter; 24 saat cache (`app/utils/idempotency.py`) | `400 IDEMPOTENCY_KEY_INVALID` |

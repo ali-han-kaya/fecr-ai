@@ -1,4 +1,6 @@
-"""Deterministik State Machine - Invariant 3, 4, 5, 6.
+"""Deterministik State Machine — Invariant 3 (geçişler) ve 5 (tazelik).
+
+Invariant 4 `verification.py`, Invariant 6 `reviews.py` içinde uygulanır.
 
 D5: v0.1'de scheduler yok. Freshness check review anında yapılır:
 created_at > FRESHNESS_DAYS ise otomatik EXPIRED transition.

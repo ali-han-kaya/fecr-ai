@@ -1,4 +1,4 @@
-"""Public router — D9 (pagination), D10 (verified_at), Invariant 9 (demo isolation), Invariant 7 (provenance).
+"""Public router — D9 (pagination), D10 (verified_at), Invariant 9 (demo isolation), Invariant 2 (provenance).
 
 Sadece VERIFIED status döner. Demo data include_demo=true ile gelir.
 """

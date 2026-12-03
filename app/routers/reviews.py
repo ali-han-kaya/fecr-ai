@@ -97,7 +97,7 @@ async def review_need(
     await db.flush()
 
     if payload.decision == "approved":
-        # Invariant 3: tüm checks passed olmalı
+        # Invariant 4: tüm checks passed olmalı
         if not await all_checks_passed(db, need.id):
             raise error_response(
                 400, ErrorCode.CHECKS_NOT_PASSED,

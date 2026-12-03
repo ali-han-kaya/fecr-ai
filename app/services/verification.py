@@ -1,4 +1,4 @@
-"""Doğrulama kontrolleri servisi.
+"""Doğrulama kontrolleri servisi — Invariant 4 (doğrulama bütünlüğü).
 
 5 check type: organization, source, need, amount, freshness.
 Tümü 'passed' olmadan need VERIFIED'a geçemez.
