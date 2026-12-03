@@ -42,8 +42,8 @@ Kanonik numaralandırma — kodla birebir. Ayrıntılı davranış sözleşmesi:
 
 ### Gereksinimler
 
-- **Python 3.12** (Dockerfile `python:3.12-slim` ile aynı)
-- Docker + Docker Compose
+- **Docker + Docker Compose** (v2.20+; `--wait` kullanılır)
+- Hibrit yol için **Python 3.12** (Dockerfile `python:3.12-slim` ile aynı)
 - **Postgres 16 + pgvector**: `pgvector/pgvector:pg16`; `alembic/versions/0001_initial.py:28-29`
   `pgcrypto` ve `vector` uzantılarını açar.
 - Portlar: API **8000**, Postgres **5432** (host → container).
@@ -52,24 +52,25 @@ Kanonik numaralandırma — kodla birebir. Ayrıntılı davranış sözleşmesi:
 
 ```bash
 cp .env.example .env
-# ADMIN_API_KEY'i değiştir; POSTGRES_* değişirse DATABASE_URL'i de güncelle.
+# ADMIN_API_KEY'i değiştir. POSTGRES_* varsayılanlarını değiştirirsen
+# docker-compose.yml içindeki DATABASE_URL'i de güncelle.
 ```
+
+> 2. ve 3. adımlar alternatiftir; ortamınıza göre yalnız birini uygulayın.
 
 ### 2. Tam Docker yolu
 
 ```bash
-docker compose up -d --build
+docker compose up -d --build --wait
 docker compose exec api alembic upgrade head
 docker compose ps
 ```
 
-API: <http://localhost:8000> · Postgres: `localhost:5432` · Swagger: <http://localhost:8000/docs>
-
 ### 3. Hibrit yerel yol (yalnız DB container, API host'ta)
 
 ```bash
-cp .env.example .env          # DATABASE_URL varsayılanı localhost:5432/fecr
-docker compose up -d db       # yalnız Postgres 16 + pgvector
+# .env Bölüm 1'de hazır; DATABASE_URL varsayılanı localhost:5432/fecr
+docker compose up -d --wait db  # yalnız Postgres 16 + pgvector
 docker compose ps db
 
 python3.12 -m venv .venv
@@ -83,11 +84,13 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 
 `requirements-dev.txt` test/lint araçlarını (pytest, ruff, bandit) ekler. `.env` içindeki
 `DATABASE_URL` host'tan `localhost:5432/fecr`'e bakmalıdır; `POSTGRES_*` değiştiyse kullanıcı/şifre/db
-adını orada da güncelle.
+adını orada da güncelle. Tam Docker yolunda compose `DATABASE_URL`'i `db:5432` olarak override eder;
+`POSTGRES_*` değişirse compose içindeki URL'yi de güncelle.
 
 ### 4. Doğrulama
 
 ```bash
+# DB açıkken:
 curl -fsS http://localhost:8000/ready
 # 200 {"status":"ready","db":"ok"}
 
