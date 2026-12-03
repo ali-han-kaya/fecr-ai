@@ -38,16 +38,77 @@ Kanonik numaralandırma — kodla birebir. Ayrıntılı davranış sözleşmesi:
 > §14.2 notu: `GET /api/v1/needs/public` v0.1'de `/{need_id}` route'u tarafından gölgelenir
 > ve 422 döner. 9. satır kod yolunu ve birim testini gösterir; canlı uç doğrulamasını değil.
 
-## Çalıştırma
+## Kurulum ve doğrulama
+
+### Gereksinimler
+
+- **Python 3.12** (Dockerfile `python:3.12-slim` ile aynı)
+- Docker + Docker Compose
+- **Postgres 16 + pgvector**: `pgvector/pgvector:pg16`; `alembic/versions/0001_initial.py:28-29`
+  `pgcrypto` ve `vector` uzantılarını açar.
+- Portlar: API **8000**, Postgres **5432** (host → container).
+
+### 1. Ortak hazırlık
 
 ```bash
-cp .env.example .env  # ADMIN_API_KEY değiştir
+cp .env.example .env
+# ADMIN_API_KEY'i değiştir; POSTGRES_* değişirse DATABASE_URL'i de güncelle.
+```
+
+### 2. Tam Docker yolu
+
+```bash
 docker compose up -d --build
 docker compose exec api alembic upgrade head
-# veya local:
-pip install -r requirements.txt
+docker compose ps
+```
+
+API: <http://localhost:8000> · Postgres: `localhost:5432` · Swagger: <http://localhost:8000/docs>
+
+### 3. Hibrit yerel yol (yalnız DB container, API host'ta)
+
+```bash
+cp .env.example .env          # DATABASE_URL varsayılanı localhost:5432/fecr
+docker compose up -d db       # yalnız Postgres 16 + pgvector
+docker compose ps db
+
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+pip install -r requirements.txt -r requirements-dev.txt
+
 alembic upgrade head
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+`requirements-dev.txt` test/lint araçlarını (pytest, ruff, bandit) ekler. `.env` içindeki
+`DATABASE_URL` host'tan `localhost:5432/fecr`'e bakmalıdır; `POSTGRES_*` değiştiyse kullanıcı/şifre/db
+adını orada da güncelle.
+
+### 4. Doğrulama
+
+```bash
+curl -fsS http://localhost:8000/ready
+# 200 {"status":"ready","db":"ok"}
+
+curl -fsS -o /dev/null -w '/docs %{http_code}\n' http://localhost:8000/docs
+# /docs 200
+
+curl -fsS http://localhost:8000/health
+# 200 {"status":"ok","db":"ok",...}
+```
+
+> **`/health` ile `/ready` farkı:** `/health` DB kapalıyken bile **HTTP 200** döner; gövdede
+> `"status":"degraded"`, `"db":"unreachable"` görünür. DB readiness için `/ready`
+> (veya `/health/ready`) kullan: DB yoksa **503** döner. `/health/live` dependency'siz 200'dür.
+
+DB'yi kapatıp bunu doğrulamak için:
+
+```bash
+docker compose stop db
+curl -s -o /dev/null -w '/health %{http_code}\n' http://localhost:8000/health  # 200
+curl -s -o /dev/null -w '/ready %{http_code}\n' http://localhost:8000/ready    # 503
+docker compose start db
 ```
 
 ## API (ULTRA)
