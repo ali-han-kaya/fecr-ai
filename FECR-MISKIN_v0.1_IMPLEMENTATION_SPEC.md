@@ -1,1 +1,283 @@
-# FECR-MISKIN v0.1 Implementation Spec - see previous message, full spec embedded in repo
+# FECR-MISKIN v0.1 ULTRA — Implementation Specification
+
+**Sürüm:** `0.1.0-ultra`
+**Durum:** Kanonik uygulama spec'i — `README.md` bu dosyaya işaret eder.
+**Kapsam:** Berlin pilotu · deterministik güven katmanı · AI yok.
+**Son güncelleme:** 2026-12-03
+
+> İlke: AI iyiliğin sahibi değil; iyiliğin önündeki sürtünmeyi azaltan emanetçi bir araçtır.
+
+Bu belge **kodda enforce edilen sözleşmeyi** tanımlar. Invariant'lar normatiftir: kod ile
+belge çelişirse invariant kazanır ve kod düzeltilir. Uygulama noktaları dosya/satır olarak
+verilmiştir. Numaralandırma bu belgeyle kanonikleşir; kod yorumlarında invariant'lar
+zaman zaman adlarıyla anılır.
+
+---
+
+## 1. Amaç ve kapsam
+
+v0.1'in tek işi: bir yardım ihtiyacının **kaynağını, tazeliğini ve insan onayını**
+deterministik biçimde kanıtlamak. Hiçbir adım olasılıksal değildir; "AI doğrulaması"
+denen şey, 5 deterministik kontrolün insan tarafından işaretlenmesidir.
+
+**Kapsam içi:** kurum kaydı, ihtiyaç kaydı, kaynak snapshot'ı (hibrit), 5 doğrulama
+kontrolü, insan incelemesi, public doğrulanmış kart listesi, etki kaydı, audit log,
+föy/export.
+
+**Kapsam dışı (v0.1):** son kullanıcı hesapları, ödeme, eşleştirme motoru, AI çıkarımı,
+çok dilli arayüz, GDPR silme/ihraç uçları (bkz. §14).
+
+## 2. Aktörler ve kimlik
+
+| Aktör | Kimlik | Yetki |
+|---|---|---|
+| Anonim | — | `POST /api/v1/needs`, public kart okuma, föy |
+| Admin | `X-Admin-Key` = `ADMIN_API_KEY` | kurum, snapshot, reviewer, impact, audit |
+| Reviewer | `X-Reviewer-Id` = aktif reviewer UUID | inceleme + kontrol güncelleme |
+| Sistem | — | snapshot fetch, türetilmiş durum geçişleri |
+
+Admin anahtarı tek ve paylaşımlı bir sırdır. `ENV=production` iken varsayılan
+`admin-dev-key-change-me` değeriyle uygulama **açılmaz** (`RuntimeError`,
+`app/main.py:40-44`).
+
+## 3. Veri modeli
+
+9 tablo, 6 PostgreSQL ENUM (`alembic/versions/0001_initial.py`):
+
+| Tablo | Rol |
+|---|---|
+| `source_snapshots` | URL + SHA-256 içerik hash'i + fetch durumu |
+| `organizations` | kurum + partner metadata |
+| `needs` | ihtiyaç kaydı; durum makinesinin öznesi |
+| `verification_checks` | 5 tip kontrol, `pending/passed/failed` |
+| `human_reviews` | reviewer kararı (`approved/rejected/modified`) |
+| `audit_logs` | yalnızca eklenen olay kaydı (v0.1'de zincir yok) |
+| `impact_events` | doğrulanmış ihtiyaca bağlı etki kaydı |
+| `reviewers` | reviewer allow-list |
+| `idempotency_keys` | 24 saatlik yanıt cache'i |
+
+ENUM'lar: `need_status`, `check_type`, `check_status`, `decision_type`, `action_type`,
+`source_type`.
+
+## 4. 11 Invariant
+
+| # | Invariant | Uygulama | İhlal davranışı |
+|---|---|---|---|
+| 1 | PII minimization | `app/utils/pii.py`; `app/schemas/need.py:31-43`; `app/routers/needs.py:48-51` | `422 PII_DETECTED` |
+| 2 | Provenance | `source_url` zorunlu; SHA-256 `content_hash`; `fetch_status` (`app/utils/source.py:24-84`) | `auto_failed` + URL hash'ine düşüş |
+| 3 | Deterministik durum makinesi | `VALID_TRANSITIONS` + `can_transition` (`app/services/state_machine.py:18-34`) | `409 INVALID_STATE_TRANSITION` |
+| 4 | Doğrulama bütünlüğü | `all_checks_passed` — 5 tipin tamamı `passed` (`app/services/verification.py:28-34`) | `400 CHECKS_NOT_PASSED` |
+| 5 | Tazelik | `is_fresh`, 7 gün; inceleme anında (`app/services/state_machine.py:37-44`, `app/routers/reviews.py:27-39`) | `409 NEED_EXPIRED` |
+| 6 | İnsan kapısı | `VERIFIED` yalnız `review_need` + `decision=approved` içinde yazılır (`app/routers/reviews.py:99-115`) | `409 NOT_IN_REVIEWABLE_STATE` |
+| 7 | Kaynak URL zorunlu | `app/routers/needs.py:44-46` + `HttpUrl` | `400 SOURCE_URL_REQUIRED` |
+| 8 | Idempotency | 16–255 karakter; 24 saat cache (`app/utils/idempotency.py`) | `400 IDEMPOTENCY_KEY_INVALID` |
+| 9 | Demo izolasyonu | public sorgu varsayılan `is_demo=false` (`app/routers/public.py:34-40`) | demo kartları varsayılan görünmez |
+| 10 | Etki kanıtı | impact, aynı ihtiyaca ait `HumanReview` ister (`app/routers/impact.py:46-51`) | `400 SOURCE_VERIFICATION_ID_INVALID` |
+| 11 | Partner guard | `POST`'ta `is_partner` daima `false`; `PATCH` doc zorunlu (`app/routers/organizations.py:30-37,73-78`) | `422 PARTNERSHIP_DOC_REQUIRED` |
+
+### 4.1 Invariant notları ve kapsam sınırları
+
+1. **PII minimization.** Doğrulama yalnızca `requester_ref` alanına uygulanır. Dört
+   pattern: e-posta, Alman telefonu, `Herr/Frau` + isim, iki kelimeli büyük harf isim.
+   `BER-`, `TAFEL-`, `REQ-`, `FECR-` önekleri kurum kodu sayılır ve isim pattern'i
+   atlanır; e-posta/telefon yine yakalanır.
+2. **Provenance.** Snapshot üç durumdan biriyle yazılır: `auto_fetched`, `manual`,
+   `auto_failed`. Fetch başarısızsa içerik olarak URL hash'lenir ve `raw_content`
+   boş bırakılır; `fetch_error` saklanır.
+3. **Durum makinesi.** `VERIFIED` doğrudan yazılamaz (`is_verified_writable()` daima
+   `False`). Tek yol `IN_REVIEW` + onay + tüm kontrollerin geçmesidir.
+4. **Doğrulama bütünlüğü.** Kontroller `POST /needs` sırasında 5 `pending` kayıt olarak
+   oluşturulur. Biri bile eksik veya `passed` değilse `all_checks_passed` `False` döner.
+5. **Tazelik.** v0.1'de scheduler yoktur; tazelik yalnızca inceleme anında değerlendirilir.
+   Süresi geçen ihtiyaç `EXPIRED` durumuna yazılır ve audit'lenir.
+6. **İnsan kapısı.** Otomatik hiçbir yol `VERIFIED` üretmez; karar bir reviewer
+   kaydına bağlıdır.
+7. **Kaynak URL.** `source_url` olmadan ihtiyaç oluşturulamaz. Şema zaten `HttpUrl`
+   ister; router kontrolü savunma katmanıdır.
+8. **Idempotency.** Anahtar 16–255 karakter, yalnız alfanümerik + `-` + `_` olabilir.
+   Aynı anahtar 24 saat içinde aynı yanıtı döndürür.
+9. **Demo izolasyonu.** Public uç yalnız `VERIFIED` kayıtları döndürür; `include_demo`
+   verilmedikçe `is_demo=true` kartlar listelenmez.
+10. **Etki kanıtı.** Etki kaydı yalnız `VERIFIED` ihtiyaç için ve o ihtiyaca ait bir
+    insan incelemesine referansla açılır.
+11. **Partner guard.** `POST /organizations` gövdesinde `is_partner` alanı yoktur.
+    `true` yalnız admin `PATCH` ile ve `partnership_doc_url` ile mümkündür; her geçiş
+    audit'lenir.
+
+## 5. Durum makinesi
+
+| Mevcut | Geçişler |
+|---|---|
+| `SUBMITTED` | `IN_REVIEW`, `EXPIRED` |
+| `IN_REVIEW` | `VERIFIED`, `REJECTED` |
+| `VERIFIED` | `ARCHIVED`, `EXPIRED` |
+| `REJECTED` | — (terminal) |
+| `EXPIRED` | — (terminal) |
+| `ARCHIVED` | — (terminal) |
+
+Kurallar:
+
+- `VERIFIED` yalnız `IN_REVIEW` durumundan türetilir.
+- `modified` kararı durumu değiştirmez; kayıt `IN_REVIEW` durumunda kalır.
+- Tazelik ihlali, inceleme anında `EXPIRED`'a geçiş üretir (`409 NEED_EXPIRED`).
+
+## 6. Doğrulama akışı
+
+1. `POST /api/v1/needs` → ihtiyaç `SUBMITTED`; 5 kontrol `pending` oluşturulur.
+2. Reviewer kontrolleri işaretler: `POST /needs/{id}/checks/{type}/{status}`.
+3. Reviewer karar verir: `POST /needs/{id}/review` (`approved`, `rejected`, `modified`).
+4. `approved` + tüm kontroller `passed` → `VERIFIED`.
+5. `VERIFIED` ihtiyaç public listede görünür; föy/export üretilebilir; impact kaydı
+   açılabilir.
+
+## 7. API sözleşmesi
+
+| Metot | Yol | Kimlik | Amaç |
+|---|---|---|---|
+| `POST` | `/api/v1/organizations` | admin | kurum oluştur (partner daima `false`) |
+| `PATCH` | `/api/v1/organizations/{id}/partner-status` | admin | partner durumu + doc URL |
+| `GET` | `/api/v1/organizations/{id}` | — | kurum detayı |
+| `POST` | `/api/v1/snapshots` | admin | hibrit snapshot (auto/manual) |
+| `POST` | `/api/v1/needs` | — | ihtiyaç oluştur; opsiyonel `Idempotency-Key` |
+| `GET` | `/api/v1/needs/{id}` | — | ihtiyaç detayı |
+| `POST` | `/api/v1/needs/{id}/review` | reviewer | insan kararı |
+| `POST` | `/api/v1/needs/{id}/checks/{type}/{status}` | reviewer | kontrol güncelle |
+| `GET` | `/api/v1/needs/public` | — | doğrulanmış kartlar (cursor) |
+| `GET` | `/api/v1/needs/{id}/dossier` | — | Türkçe markdown föy |
+| `GET` | `/api/v1/needs/{id}/export` | — | föy aliasesi |
+| `POST` | `/api/v1/impact-events` | admin | etki kaydı |
+| `GET` | `/api/v1/audit-logs/{entity_type}/{entity_id}` | admin | audit geçmişi |
+| `POST` | `/api/v1/reviewers` | admin | reviewer oluştur |
+| `GET` | `/api/v1/reviewers` | admin | reviewer listesi |
+| `PATCH` | `/api/v1/reviewers/{id}/deactivate` | admin | reviewer pasifleştir |
+| `GET` | `/health`, `/health/live`, `/health/ready`, `/health/startup`, `/ready` | — | sağlık |
+| `GET` | `/metrics` | — | Prometheus |
+
+Public uçta sayfalama imleç tabanlıdır: `limit` varsayılan 20, üst sınır 100; imleç
+`created_at|id` çiftinin base64'üdür.
+
+## 8. Hata sözleşmesi
+
+Hedef gövde:
+
+```json
+{"error_code": "PII_DETECTED", "message": "requester_ref PII içeremez", "details": {}}
+```
+
+v0.1 gerçeği: `error_response()` bir `HTTPException` döndürür; FastAPI bunu
+`{"detail": {...}}` altında serileştirir. 422 doğrulama handler'ı ve 500 handler'ı ise
+düz zarf döndürür. Tek zarf v0.2 hedefidir; istemciler iki biçimi de karşılamalıdır.
+
+| Kod | HTTP | Anlam |
+|---|---|---|
+| `PII_DETECTED` | 422 | `requester_ref` PII içeriyor |
+| `SOURCE_URL_REQUIRED` | 400 | kaynak URL yok |
+| `ORG_NOT_FOUND` / `NEED_NOT_FOUND` | 404 | kayıt yok |
+| `INVALID_STATE_TRANSITION` | 409 | geçiş tabloda yok |
+| `NOT_IN_REVIEWABLE_STATE` | 409 | kayıt `IN_REVIEW` değil |
+| `CHECKS_NOT_PASSED` | 400 | 5 kontrolün tamamı geçmedi |
+| `NEED_EXPIRED` | 409 | 7 günü aşmış |
+| `IDEMPOTENCY_KEY_INVALID` | 400 | anahtar biçimi hatalı |
+| `PARTNERSHIP_DOC_REQUIRED` | 422 | `is_partner=true` için doc yok |
+| `SOURCE_VERIFICATION_ID_INVALID` | 400 | impact referansı bu ihtiyaca ait değil |
+| `RATE_LIMITED` | 429 | limit aşıldı (`Retry-After`) |
+| `INTERNAL_ERROR` | 500 | beklenmeyen hata |
+| `VALIDATION_ERROR` | 422 | şema doğrulaması |
+
+## 9. Idempotency semantiği
+
+- Başlık: `Idempotency-Key`, opsiyonel.
+- Biçim: 16–255 karakter; `[A-Za-z0-9_-]`.
+- Davranış: aynı anahtar 24 saat içinde tekrar gelirse orijinal yanıt gövdesi ve durum
+  kodu döner; yeni kayıt oluşmaz.
+- Kapsam: v0.1'de anahtar globaldir (organizasyon veya uç bazında kapsanmaz). Bu bir
+  v0.1 sınırıdır; bkz. §14.
+
+## 10. Snapshot ve provenance modeli
+
+- **Auto:** `httpx`, 10 sn timeout, `follow_redirects=True`, içerik 5 MB'ta kesilir,
+  SHA-256 hesaplanır.
+- **Manual:** admin `POST /api/v1/snapshots` ile `raw_content` sağlar; hash yine
+  hesaplanır.
+- **Auto-failed:** içerik olarak URL hash'lenir, `raw_content` boş kalır, `fetch_error`
+  saklanır.
+- `source_snapshots` tablosu kurum ve ihtiyaç kayıtları için ortak provenance deposudur.
+
+## 11. Konfigürasyon
+
+Etkili değişkenler:
+
+| Değişken | Varsayılan | Etki |
+|---|---|---|
+| `ENV` | `development` | prod guard'ları |
+| `DATABASE_URL` | `postgresql+asyncpg://fecr:fecr@localhost:5432/fecr` | DB bağlantısı |
+| `ADMIN_API_KEY` | `admin-dev-key-change-me` | admin kimliği |
+| `CORS_ALLOW_ORIGINS` | dev `*`, prod placeholder | CORS |
+| `DEFAULT_PAGE_LIMIT` / `MAX_PAGE_LIMIT` | 20 / 100 | sayfalama |
+| `RATE_LIMIT_ENABLED` / `RATE_LIMIT_REQUESTS_PER_MINUTE` | `true` / 60 | rate limit |
+| `LOG_LEVEL` | `INFO` | log seviyesi |
+| `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | `fecr` | compose DB |
+
+v0.1'de okunup davranışı **değiştirmeyen** değişkenler: `API_KEY`,
+`SNAPSHOT_FETCH_TIMEOUT`, `SNAPSHOT_MAX_BYTES`, `FRESHNESS_DAYS`,
+`IDEMPOTENCY_TTL_HOURS`. Bunların etkin değerleri kodda sabittir (10 sn, 5 MB, 7 gün,
+24 saat).
+
+## 12. Güvenlik modeli
+
+- **Kimlik:** admin ve reviewer kimlikleri yalnız header ile taşınır; oturum veya imza
+  yoktur.
+- **Rate limit:** global 60/dk/IP + inceleme, kontrol ve impact uçlarında 8/dk. Limit
+  süreç-içidir; çoklu worker'da paylaşılmaz.
+- **Başlıklar:** HSTS, `X-Frame-Options: DENY`, `CSP: default-src 'none'`,
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`.
+- **CORS:** geliştirmede `*`; prod'da `*` yasak ve placeholder origin'e düşülür.
+- **Prod guard:** varsayılan admin anahtarıyla açılış engellenir.
+- **Metrik ucu:** `/metrics` v0.1'de kimliksizdir.
+
+## 13. Gözlemlenebilirlik
+
+- `/health` — DB ping'i; DB yokken **200** ve `{"status": "degraded"}` döner.
+- `/health/live` — süreç canlılığı; bağımlılık yok.
+- `/health/ready` ve `/ready` — DB erişilebilirliği; DB yoksa **503**.
+- `/health/startup` — bootstrap tamamlandı mı.
+- `/metrics` — Prometheus sayacı ve istek süresi histogramı; dinamik UUID'ler
+  normalize edilir.
+
+Canlılık kontrolü gerekiyorsa `/ready` kullanılmalıdır; `/health` yalnızca bilgi
+amaçlıdır.
+
+## 14. v0.1 bilinen sınırlar
+
+Bunlar bilinçli kapsam sınırlarıdır; invariant ihlali değildir. v0.2 yol haritasına
+girdiler:
+
+- Okuma uçlarında kimlik doğrulama yoktur: `GET /organizations/{id}`,
+  `GET /needs/{id}`, `GET /needs/{id}/dossier|export`. UUID'yi bilen okur.
+- `source_snapshot_id` istemciden geldiğinde varlık kontrolü yapılmaz.
+- `source_type` şemada serbest `str`'dir; geçersiz değer 500 üretir.
+- `GET /api/v1/needs/public` rota gölgelemesi nedeniyle 422 döner; `/{need_id}` daha
+  önce kayıtlıdır.
+- Idempotency anahtarı globaldir; PK yalnız `key` alanıdır.
+- PII doğrulaması yalnız `requester_ref` alanını kapsar; `title` ve `description`
+  serbest metindir.
+- Test katmanı ağırlıklı birim seviyesindedir; HTTP sözleşme testleri ve DB fixture
+  yoktur.
+- Rate limit süreç-içidir; yatay ölçekte etkin değildir.
+- `/metrics` kimliksizdir.
+- Audit log değiştirilebilir; hash zinciri yoktur.
+
+## 15. Değişiklik politikası
+
+- Invariant değişikliği **major** sürüm gerektirir.
+- Her invariant için en az bir kod yolu ve bir test bulunmalıdır.
+- Spec ve kod aynı commit'te güncellenir; spec geriye dönük sessizce değiştirilmez.
+
+## 16. Referanslar
+
+- `README.md` — ürün özeti ve hızlı başlangıç
+- `ULTRA_CHANGELOG.md` — hardening değişiklikleri
+- `DEVIR.md` — devir kaydı
+- `alembic/versions/0001_initial.py` — şema
+- `app/services/state_machine.py` — durum makinesi
+- `app/utils/pii.py` — PII pattern'leri
