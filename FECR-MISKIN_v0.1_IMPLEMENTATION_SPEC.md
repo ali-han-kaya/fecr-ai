@@ -31,7 +31,7 @@ föy/export.
 
 | Aktör | Kimlik | Yetki |
 |---|---|---|
-| Anonim | — | `POST /api/v1/needs`, public kart okuma, föy |
+| Anonim | — | `POST /api/v1/needs`, föy; public kart listesi v0.1'de 422 (§14.2) |
 | Admin | `X-Admin-Key` = `ADMIN_API_KEY` | kurum, snapshot, reviewer, impact, audit |
 | Reviewer | `X-Reviewer-Id` = aktif reviewer UUID | inceleme + kontrol güncelleme |
 | Sistem | — | snapshot fetch, türetilmiş durum geçişleri |
@@ -72,7 +72,7 @@ ENUM'lar: `need_status`, `check_type`, `check_status`, `decision_type`, `action_
 | 7 | Kaynak URL zorunlu | `HttpUrl` şeması; savunma dalı `app/routers/needs.py:44-46` | şema `422`; `400 SOURCE_URL_REQUIRED` dalı pratikte ulaşılamaz |
 | 8 | Idempotency | 16–255 karakter; 24 saat cache (`app/utils/idempotency.py`) | `400 IDEMPOTENCY_KEY_INVALID` |
 | 9 | Demo izolasyonu | public sorgu varsayılan `is_demo=false` (`app/routers/public.py:34-40`) | demo kartları varsayılan görünmez |
-| 10 | Etki kanıtı | impact, aynı ihtiyaca ait `HumanReview` ister (`app/routers/impact.py:46-51`) | `400 SOURCE_VERIFICATION_ID_INVALID` |
+| 10 | Etki kanıtı | yalnız `VERIFIED` ihtiyaç + aynı ihtiyaca ait `HumanReview` (`app/routers/impact.py:40-51`) | `400 NEED_NOT_VERIFIED`, `400 SOURCE_VERIFICATION_ID_INVALID` |
 | 11 | Partner guard | `POST`'ta `is_partner` daima `false`; `PATCH` doc zorunlu (`app/routers/organizations.py:30-37,73-78`) | `422 PARTNERSHIP_DOC_REQUIRED` |
 
 **Kapsam notları.** (1) PII doğrulaması yalnız `requester_ref` alanını kapsar; dört
@@ -107,8 +107,8 @@ Beş kontrol tipi (`app/models/enums.py`): `organization`, `source`, `need`, `am
 2. Reviewer kontrolleri işaretler: `POST /needs/{id}/checks/{type}/{status}`.
 3. Reviewer karar verir: `POST /needs/{id}/review` (`approved`, `rejected`, `modified`).
 4. `approved` + tüm kontroller `passed` → `VERIFIED`.
-5. `VERIFIED` ihtiyaç public listede görünür; föy/export üretilebilir; impact kaydı
-   açılabilir.
+5. `VERIFIED` ihtiyaç föy/export ve impact için uygundur; public liste ucu v0.1'de
+   422 döner (§14.2).
 
 ## 7. API sözleşmesi
 
@@ -295,7 +295,7 @@ amaçlıdır.
 
 ### 14.2 Bilinen hatalar ve sertleştirme eksikleri
 
-- **PII reddi 500 döner.** `schemas/need.py:31-43` `ValueError` fırlatır; 422 handler'ı
+- **PII reddi 500 döner.** `app/schemas/need.py:31-43` `ValueError` fırlatır; 422 handler'ı
   `exc.errors()` içindeki `ValueError` nesnesini JSON'a yazamaz
   (`TypeError: Object of type ValueError is not JSON serializable`) ve istek 500 olur.
   Router'daki `PII_DETECTED` dalı bu nedenle ulaşılamaz. Hedef 422.
@@ -310,7 +310,7 @@ amaçlıdır.
 - **Idempotency anahtarı globaldir.** PK yalnız `key` alanıdır; aynı anahtar başka bir
   organizasyon adına gönderilirse ilk yanıt gövdesi döner.
 - **PII yalnız `requester_ref`'te denetlenir.** `title` ve `description` serbest
-  metindir; public uçta döner.
+  metindir; ihtiyaç detayında ve föyde döner.
 - **Test kapsamı kısmi.** Sağlık/metrik uçlarında `TestClient` testleri vardır; domain
   uçları (needs, reviews, org, impact) için HTTP sözleşme testi ve DB fixture yoktur.
 - **Rate limit süreç-içidir.** Çoklu worker'da paylaşılmaz; `X-Forwarded-For` koşulsuz
