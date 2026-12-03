@@ -61,7 +61,7 @@ ENUM'lar: `need_status`, `check_type`, `check_status`, `decision_type`, `action_
 
 ## 4. 11 Invariant
 
-| # | Invariant | Uygulama | v0.1'de gözlenen ihlal |
+| # | Invariant | Uygulama | İhlalde/sonuçta gözlenen |
 |---|---|---|---|
 | 1 | PII minimization | `app/utils/pii.py`; `app/schemas/need.py:31-43`; savunma dalı `app/routers/needs.py:48-51` | **500** (`ValueError` serileştirme hatası); hedef 422 — bkz §14.2 |
 | 2 | Provenance | `source_url` zorunlu; SHA-256 `content_hash`; `fetch_status` (`app/utils/source.py:24-84`) | `auto_failed` + URL hash'ine düşüş |
@@ -117,15 +117,15 @@ Beş kontrol tipi (`app/models/enums.py`): `organization`, `source`, `need`, `am
 | `GET` | `/` | — | sürüm ve uç envanteri |
 | `POST` | `/api/v1/organizations` | admin | kurum oluştur (partner daima `false`) |
 | `PATCH` | `/api/v1/organizations/{id}/partner-status` | admin | partner durumu + doc URL |
-| `GET` | `/api/v1/organizations/{id}` | — | kurum detayı |
+| `GET` | `/api/v1/organizations/{id}` | — (v0.1'de kimlik yok — §14.2) | kurum detayı |
 | `POST` | `/api/v1/snapshots` | admin | hibrit snapshot (auto/manual) |
 | `POST` | `/api/v1/needs` | — | ihtiyaç oluştur; opsiyonel `Idempotency-Key` |
-| `GET` | `/api/v1/needs/{id}` | — | ihtiyaç detayı |
+| `GET` | `/api/v1/needs/{id}` | — (v0.1'de kimlik yok — §14.2) | ihtiyaç detayı |
 | `POST` | `/api/v1/needs/{id}/review` | reviewer | insan kararı |
 | `POST` | `/api/v1/needs/{id}/checks/{type}/{status}` | reviewer | kontrol güncelle |
 | `GET` | `/api/v1/needs/public` | — | doğrulanmış kartlar (v0.1'de 422 — §14.2) |
-| `GET` | `/api/v1/needs/{id}/dossier` | — | Türkçe markdown föy |
-| `GET` | `/api/v1/needs/{id}/export` | — | föy aliasesi |
+| `GET` | `/api/v1/needs/{id}/dossier` | — (v0.1'de kimlik yok — §14.2) | Türkçe markdown föy |
+| `GET` | `/api/v1/needs/{id}/export` | — (v0.1'de kimlik yok — §14.2) | föy aliasesi |
 | `POST` | `/api/v1/impact-events` | admin | etki kaydı |
 | `GET` | `/api/v1/audit-logs/{entity_type}/{entity_id}` | admin | audit geçmişi |
 | `POST` | `/api/v1/reviewers` | admin | reviewer oluştur |
@@ -164,6 +164,23 @@ Beş kontrol tipi (`app/models/enums.py`): `organization`, `source`, `need`, `am
 Public uçta sayfalama imleç tabanlıdır: `limit` varsayılan 20, üst sınır 100; imleç
 `created_at|id` çiftinin base64'üdür.
 
+### 7.2 Yanıt gövdeleri
+
+| Şema | Alanlar |
+|---|---|
+| `NeedOut` | `id, organization_id, title, description, quantity, unit, cost_estimate, currency, source_type, source_url, source_snapshot_id, requester_ref, is_demo, status, created_at, updated_at` |
+| `PublicNeedCardsResponse` | `items[]` + `pagination {limit, next_cursor, has_more}` |
+| `PublicNeedCard` | `id, title, description, quantity, unit, cost_estimate, currency, source_type, source_url, is_demo, provenance, verified_at, organization_name` |
+| `provenance` | `source_type, source_url, source_snapshot_id, organization_id, organization_source_url, is_partner, is_demo, verified_at` |
+| `OrganizationOut` | `id, name, is_partner, source_url, source_snapshot_id, partnership_doc_url, partner_since, created_at, updated_at` |
+| `ReviewerOut` | `id, email, display_name, active, created_at, updated_at` |
+| `ImpactEventOut` | `id, need_id, action_type, occurred_at, source_verification_id, event_metadata` |
+| `AuditLogOut` | `id, entity_type, entity_id, action, actor_id, timestamp, event_metadata` |
+| `SnapshotOut` | `id, url, captured_at, content_hash, raw_content, fetch_status, fetched_at, fetch_error` |
+| `dossier` / `export` | `{markdown, filename, radar}` (radar: 5 kontrol için 0 veya 100) |
+| kontrol güncelleme | `{need_id, check_type, status, performed_by}` |
+| sağlık uçları | `{status, ...}`; `/health` ayrıca `db` ve `version` döner |
+
 ## 8. Hata sözleşmesi
 
 Hedef gövde:
@@ -177,7 +194,7 @@ v0.1 gerçeği: `error_response()` bir `HTTPException` döndürür; FastAPI bunu
 düz zarf döndürür. Tek zarf v0.2 hedefidir; istemciler iki biçimi de karşılamalıdır.
 
 Kimlik başlıkları `Header(...)` ile zorunlu tanımlandığı için **eksik** başlık 422
-üretir; 401/403 yalnız başlık mevcut ama boş/geçersizken oluşur. Bu, `auth.py`
+üretir; 401/403 yalnız başlık mevcut ama boş/geçersizken oluşur. Bu, `app/services/auth.py`
 docstring'inde yazan "eksikse 401" ifadesiyle çelişir.
 
 Başlıca kodlar (tam liste `app/utils/errors.py`):
@@ -276,7 +293,7 @@ amaçlıdır.
 - Audit log hash zinciri ve değiştirilemezlik garantisi.
 - Yatay ölçek için paylaşımlı rate limit (Redis) ve kimlik doğrulamalı `/metrics`.
 
-### 14.2 Bilinen hatalar (düzeltme bekliyor)
+### 14.2 Bilinen hatalar ve sertleştirme eksikleri
 
 - **PII reddi 500 döner.** `schemas/need.py:31-43` `ValueError` fırlatır; 422 handler'ı
   `exc.errors()` içindeki `ValueError` nesnesini JSON'a yazamaz
@@ -301,6 +318,10 @@ amaçlıdır.
 - **`/health` yanlış yeşil verir.** DB yokken 200 `degraded` döner; Dockerfile ve
   compose healthcheck'leri bu ucu kullandığı için konteyner sağlıklı görünür.
 - **`/metrics` kimliksizdir.**
+
+- **Kontrol hata kodu ters.** `app/routers/reviews.py:158-160` geçersiz `status`
+  için `INVALID_CHECK_TYPE`, geçersiz `check_type` için `INVALID_CHECK_STATUS`
+  döndürür (ters ternary).
 
 ## 15. Değişiklik politikası
 
