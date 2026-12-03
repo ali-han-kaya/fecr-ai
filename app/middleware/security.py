@@ -28,8 +28,19 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
         # HSTS sadece https'te anlamlı — her zaman ekle, browser http'te yoksayar
         response.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains; preload"
-        # Minimal CSP — API olduğu için katı
-        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
+        # Minimal CSP — API olduğu için katı; /docs Swagger UI CDN'ini kullanır.
+        csp = "default-src 'none'; frame-ancestors 'none'"
+        if request.url.path == "/docs" or request.url.path.startswith("/docs/"):
+            csp = (
+                "default-src 'none'; "
+                "script-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'; "
+                "style-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'; "
+                "img-src 'self' https://fastapi.tiangolo.com data:; "
+                "font-src 'self' data:; "
+                "connect-src 'self'; "
+                "frame-ancestors 'none'"
+            )
+        response.headers["Content-Security-Policy"] = csp
         # Cache control for API — no-store for mutating, ama burada global no-cache değil
         if request.method in ("POST", "PATCH", "DELETE", "PUT"):
             response.headers["Cache-Control"] = "no-store"

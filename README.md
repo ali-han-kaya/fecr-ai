@@ -61,10 +61,13 @@ cp .env.example .env
 ### 2. Tam Docker yolu
 
 ```bash
-docker compose up -d --build --wait
-docker compose exec api alembic upgrade head
+docker compose up -d --wait db
+docker compose run --rm --build api alembic upgrade head
+docker compose up -d --wait
 docker compose ps
 ```
+
+API yalnız migration tamamlandıktan sonra ayağa kalkar.
 
 ### 3. Hibrit yerel yol (yalnız DB container, API host'ta)
 
@@ -94,8 +97,11 @@ adını orada da güncelle. Tam Docker yolunda compose `DATABASE_URL`'i `db:5432
 curl -fsS http://localhost:8000/ready
 # 200 {"status":"ready","db":"ok"}
 
-curl -fsS -o /dev/null -w '/docs %{http_code}\n' http://localhost:8000/docs
-# /docs 200
+curl -fsS http://localhost:8000/docs | grep -q 'SwaggerUIBundle' && echo 'docs ok'
+# docs ok (CSP /docs için Swagger CDN'ine izin verir)
+
+curl -fsS http://localhost:8000/openapi.json | grep -q '"openapi"' && echo 'openapi ok'
+# openapi ok
 
 curl -fsS http://localhost:8000/health
 # 200 {"status":"ok","db":"ok",...}
@@ -135,7 +141,7 @@ Demo: `GET /public?include_demo=false` default. `is_demo=true` → UI'da DEMO DA
 
 ## Güvenlik
 
-- Security headers: HSTS, X-Frame-Options DENY, CSP, X-Content-Type-Options
+- Security headers: HSTS, X-Frame-Options DENY, CSP (API'de `default-src 'none'`; `/docs` için Swagger CDN istisnası), X-Content-Type-Options
 - Rate limit: 60/dk IP, 429 + Retry-After
 - Admin key prod guard, CORS prod `*` yasak
 

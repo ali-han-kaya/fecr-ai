@@ -27,7 +27,6 @@ def test_root_includes_observability():
 
 @patch("app.routers.health.check_db_health")
 def test_health_ready_ok(mock_health):
-    import asyncio
     async def ok():
         return True
     mock_health.side_effect = ok
@@ -46,3 +45,18 @@ def test_health_ready_unreachable(mock_health):
     client = TestClient(app)
     r = client.get("/health/ready")
     assert r.status_code == 503
+
+
+def test_docs_csp_allows_swagger_assets():
+    from app.main import app
+    client = TestClient(app)
+    docs = client.get("/docs")
+    assert docs.status_code == 200
+    csp = docs.headers["Content-Security-Policy"]
+    assert "default-src 'none'" in csp
+    assert "https://cdn.jsdelivr.net" in csp
+    assert "https://fastapi.tiangolo.com" in csp
+    assert "SwaggerUIBundle" in docs.text
+
+    api = client.get("/")
+    assert "cdn.jsdelivr.net" not in api.headers["Content-Security-Policy"]

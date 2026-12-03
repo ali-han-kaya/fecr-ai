@@ -272,8 +272,9 @@ v0.1'de okunup davranışı **değiştirmeyen** değişkenler: `API_KEY`,
   yoktur.
 - **Rate limit:** 60/dk/IP (`/health` ve `/` hariç) + inceleme, kontrol ve impact
   uçlarında 8/dk. Limit süreç-içidir; çoklu worker'da paylaşılmaz.
-- **Başlıklar:** HSTS, `X-Frame-Options: DENY`, `CSP: default-src 'none'; frame-ancestors 'none'`,
-  `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`.
+- **Başlıklar:** HSTS, `X-Frame-Options: DENY`, API uçlarında `CSP: default-src 'none'; frame-ancestors 'none'`,
+  `/docs` (ve `/docs/*`) için Swagger UI CDN'ine izin veren ayrı CSP, `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy`, `Permissions-Policy`.
 - **CORS:** geliştirmede `*`; prod'da `*` yasak ve placeholder origin'e düşülür.
 - **Prod guard:** varsayılan admin anahtarıyla açılış engellenir.
 - **Metrik ucu:** `/metrics` v0.1'de kimliksizdir.
