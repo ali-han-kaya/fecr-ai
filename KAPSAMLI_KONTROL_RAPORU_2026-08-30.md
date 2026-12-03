@@ -21,7 +21,7 @@ SHA: c30b2179e90df2e2833f7e42a2cd895f600b5870c67838f4caaba8b46fee0a18
 | 3 | 3, 4, 6 | State: app/services/state_machine.py:21 VERIFIED sadece IN_REVIEW + passed — OK |
 | 4 | 5 | Freshness: app/services/state_machine.py:38 7 gün, reviews.py:29 auto EXPIRED — OK |
 | 5 | 9 | Demo: app/routers/public.py:41 is_demo default false — OK |
-| 6-7 | 2, 7 | Source: app/routers/needs.py:47 source_url zorunlu — OK |
+| 6-7 | 7 | Source: app/routers/needs.py:47 source_url zorunlu — OK |
 | 8 | 8 | Idempotency: app/utils/idempotency.py:56 16-255 alnum — OK |
 | 9 | — (D9) | Pagination: app/routers/public.py:43 cursor base64 — OK |
 | 10 | 10 | Impact: app/routers/impact.py:29 sadece VERIFIED + human_review FK — OK |

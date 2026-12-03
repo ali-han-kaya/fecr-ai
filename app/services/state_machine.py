@@ -47,5 +47,5 @@ def is_fresh(created_at: datetime, now: datetime | None = None) -> bool:
 
 
 def is_verified_writable() -> bool:
-    """Invariant 3: VERIFIED doğrudan yazılamaz, sadece türetilebilir."""
+    """Invariant 3/6: VERIFIED doğrudan yazılamaz; yazma yalnız insan kapısından türetilir."""
     return False

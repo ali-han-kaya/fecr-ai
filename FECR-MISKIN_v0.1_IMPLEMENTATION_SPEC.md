@@ -61,6 +61,9 @@ ENUM'lar: `need_status`, `check_type`, `check_status`, `decision_type`, `action_
 
 ## 4. 11 Invariant
 
+Numaralandırma ve test eşlemesi için kanonik liste README §11 Invariant'tır; bu tablo
+davranış sözleşmesini tanımlar.
+
 | # | Invariant | Uygulama | İhlalde/sonuçta gözlenen |
 |---|---|---|---|
 | 1 | PII minimization | `app/utils/pii.py`; `app/schemas/need.py:31-43`; savunma dalı `app/routers/needs.py:48-51` | **500** (`ValueError` serileştirme hatası); hedef 422 — bkz §14.2 |

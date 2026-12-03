@@ -15,8 +15,9 @@ Meta AI → Minimax → **ULTRA**:
 
 ## 11 Invariant
 
-Kanonik numaralandırma — kodla birebir. Ayrıntılı sözleşme:
-`FECR-MISKIN_v0.1_IMPLEMENTATION_SPEC.md` §4. Tüm testler `tests/test_invariants.py` içinde.
+Kanonik numaralandırma — kodla birebir. Ayrıntılı davranış sözleşmesi:
+`FECR-MISKIN_v0.1_IMPLEMENTATION_SPEC.md` §4. Tablodaki testlerin tamamı
+`tests/test_invariants.py` içinde.
 
 | # | Invariant | Kod (dosya:satır) | Doğrulayan test |
 |---|---|---|---|

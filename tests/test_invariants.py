@@ -13,7 +13,7 @@ import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from app.models.enums import CheckStatus, Decision, NeedStatus
+from app.models.enums import CheckStatus, CheckType, Decision, NeedStatus
 from app.models.verification import HumanReview
 from app.schemas.need import ImpactEventCreate, NeedCreate, ReviewCreate
 from app.schemas.organization import OrganizationCreate, OrganizationPartnerUpdate
@@ -72,6 +72,20 @@ async def test_invariant_02_provenance():
     assert snapshot.raw_content is None
     assert snapshot.fetch_error == "HTTP 404"
 
+    with patch(
+        "app.utils.source._auto_fetch",
+        new=AsyncMock(return_value=("fetched body", "")),
+    ):
+        fetched = await create_snapshot(db, "https://example.org/live")
+    assert fetched.fetch_status == "auto_fetched"
+    assert fetched.raw_content == "fetched body"
+    assert fetched.content_hash == compute_content_hash("fetched body")
+
+    manual = await create_snapshot(db, "https://example.org/manual", "manual body")
+    assert manual.fetch_status == "manual"
+    assert manual.raw_content == "manual body"
+    assert manual.content_hash == compute_content_hash("manual body")
+
 
 def test_invariant_03_state_machine():
     assert VALID_TRANSITIONS == {
@@ -106,7 +120,9 @@ async def test_invariant_04_verification_integrity():
     create_db.flush = AsyncMock()
     create_db.execute = AsyncMock(side_effect=[empty, after])
     await ensure_checks_exist(create_db, uuid4())
-    assert create_db.add.call_count == 5
+    added = [call.args[0] for call in create_db.add.call_args_list]
+    assert {check.check_type for check in added} == set(CheckType)
+    assert all(check.status is CheckStatus.pending for check in added)
 
     passed = [MagicMock(status=CheckStatus.passed) for _ in range(5)]
     assert await all_checks_passed(_db_returning(passed), uuid4()) is True
@@ -124,40 +140,72 @@ def test_invariant_05_freshness():
     assert is_fresh(now - timedelta(days=7, seconds=1), now) is False
 
 
-@pytest.mark.asyncio
-async def test_invariant_06_human_gate():
-    from app.routers.reviews import review_need
-
+def _review_fixture(checks):
     reviewer = MagicMock()
     reviewer.id = uuid4()
     need = MagicMock()
     need.id = uuid4()
     need.status = NeedStatus.IN_REVIEW
     need.created_at = datetime.now(timezone.utc)
-
     db = AsyncMock()
     db.get = AsyncMock(return_value=need)
     db.add = MagicMock()
     db.flush = AsyncMock()
     db.commit = AsyncMock()
     db.refresh = AsyncMock()
-    checks = [MagicMock(status=CheckStatus.passed) for _ in range(5)]
-    db.execute = AsyncMock(return_value=_db_returning(checks).execute.return_value)
+    result = MagicMock()
+    result.scalars.return_value.all.return_value = checks
+    db.execute = AsyncMock(return_value=result)
+    return reviewer, need, db
 
-    payload = ReviewCreate(decision="approved", comment="Kontrol tamam")
+
+@pytest.mark.asyncio
+async def test_invariant_06_human_gate():
+    from app.routers.reviews import review_need
+
+    passed = [MagicMock(status=CheckStatus.passed) for _ in range(5)]
     with patch("app.routers.reviews.check_rate_limit", return_value=(True, 0)), patch(
         "app.routers.reviews.log_audit", new=AsyncMock()
     ):
+        reviewer, need, db = _review_fixture(passed)
         result = await review_need(
-            need.id, payload, MagicMock(), db=db, reviewer=reviewer
+            need.id,
+            ReviewCreate(decision="approved", comment="Kontrol tamam"),
+            MagicMock(),
+            db=db,
+            reviewer=reviewer,
         )
+        assert result is need
+        assert need.status is NeedStatus.VERIFIED
+        added = db.add.call_args.args[0]
+        assert isinstance(added, HumanReview)
+        assert added.decision == Decision.approved
+        assert added.reviewer_id == reviewer.id
 
-    assert result is need
-    assert need.status is NeedStatus.VERIFIED
-    added = db.add.call_args.args[0]
-    assert isinstance(added, HumanReview)
-    assert added.decision == Decision.approved
-    assert added.reviewer_id == reviewer.id
+        reviewer2, need2, db2 = _review_fixture(passed[:4])
+        with pytest.raises(HTTPException) as checks_not_passed:
+            await review_need(
+                need2.id,
+                ReviewCreate(decision="approved", comment="Kontrol tamam"),
+                MagicMock(),
+                db=db2,
+                reviewer=reviewer2,
+            )
+        assert checks_not_passed.value.status_code == 400
+        assert checks_not_passed.value.detail["error_code"] == "CHECKS_NOT_PASSED"
+        assert need2.status is NeedStatus.IN_REVIEW
+
+        reviewer3, need3, db3 = _review_fixture(passed)
+        modified = await review_need(
+            need3.id,
+            ReviewCreate(decision="modified", comment="Degisiklik istendi"),
+            MagicMock(),
+            db=db3,
+            reviewer=reviewer3,
+        )
+        assert modified is need3
+        assert need3.status is NeedStatus.IN_REVIEW
+        assert db3.add.call_args.args[0].decision == Decision.modified
 
 
 def test_invariant_07_source_url_required():
