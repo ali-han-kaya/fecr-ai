@@ -135,10 +135,36 @@ async def test_invariant_04_verification_integrity():
     assert await all_checks_passed(_db_returning(mixed), uuid4()) is False
 
 
-def test_invariant_05_freshness():
+@pytest.mark.asyncio
+async def test_invariant_05_freshness():
     now = datetime(2026, 8, 30, 12, 0, tzinfo=timezone.utc)
     assert is_fresh(now - timedelta(days=7), now) is True
     assert is_fresh(now - timedelta(days=7, seconds=1), now) is False
+
+    from app.routers.reviews import review_need
+
+    reviewer, need, db = _review_fixture([])
+    need.status = NeedStatus.SUBMITTED
+    need.created_at = datetime.now(timezone.utc) - timedelta(days=8)
+    audit = AsyncMock()
+    with patch("app.routers.reviews.check_rate_limit", return_value=(True, 0)), patch(
+        "app.routers.reviews.log_audit", new=audit
+    ):
+        with pytest.raises(HTTPException) as expired:
+            await review_need(
+                need.id,
+                ReviewCreate(decision="approved", comment="Kontrol tamam"),
+                MagicMock(),
+                db=db,
+                reviewer=reviewer,
+            )
+    assert expired.value.status_code == 409
+    assert expired.value.detail["error_code"] == "NEED_EXPIRED"
+    assert need.status is NeedStatus.EXPIRED
+    assert db.commit.await_count == 1
+    audit.assert_awaited_once()
+    assert audit.await_args.args[3] == "expired"
+    assert audit.await_args.args[5]["reason"] == "freshness > 7 days"
 
 
 def _review_fixture(checks):
@@ -301,8 +327,9 @@ async def test_invariant_10_impact_evidence():
     db.commit = AsyncMock()
     db.refresh = AsyncMock()
 
+    audit = AsyncMock()
     with patch("app.routers.impact.check_rate_limit", return_value=(True, 0)), patch(
-        "app.routers.impact.log_audit", new=AsyncMock()
+        "app.routers.impact.log_audit", new=audit
     ):
         with pytest.raises(HTTPException) as unverified:
             await create_impact_event(payload, MagicMock(), db=db)
@@ -319,7 +346,10 @@ async def test_invariant_10_impact_evidence():
         event = await create_impact_event(payload, MagicMock(), db=db)
 
     assert event.need_id == payload.need_id
+    assert event.source_verification_id == payload.source_verification_id
+    assert event.action_type == "donation_confirmed"
     assert db.add.called
+    audit.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -361,3 +391,24 @@ async def test_invariant_11_partner_guard():
         )
     assert missing_doc.value.status_code == 422
     assert missing_doc.value.detail["error_code"] == "PARTNERSHIP_DOC_REQUIRED"
+
+
+def test_readme_and_spec_invariant_names_match():
+    import pathlib
+    import re
+
+    root = pathlib.Path(__file__).resolve().parents[1]
+
+    def rows(path):
+        result = []
+        for line in (root / path).read_text().splitlines():
+            match = re.match(r"\|\s*(\d+)\s*\|\s*([^|]+?)\s*\|", line)
+            if match:
+                result.append((int(match.group(1)), match.group(2).strip()))
+        return result
+
+    readme = rows("README.md")
+    spec = rows("FECR-MISKIN_v0.1_IMPLEMENTATION_SPEC.md")
+    assert [number for number, _ in readme] == list(range(1, 12))
+    assert [number for number, _ in spec] == list(range(1, 12))
+    assert [name for _, name in readme] == [name for _, name in spec]
