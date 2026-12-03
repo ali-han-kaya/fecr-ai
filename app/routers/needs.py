@@ -1,4 +1,4 @@
-"""Need router'ı — D1 (no auth on POST), D4 (PII 422), D8 (idempotency), Invariant 1 (PII), 7 (source URL), 8 (idempotency)."""
+"""Need router'ı — D1 (no auth on POST), D4 (PII guard; hedef 422, v0.1'de 500), D8 (idempotency), Invariant 1 (PII), 7 (source URL), 8 (idempotency)."""
 from uuid import UUID
 from fastapi import APIRouter, Depends, Header
 from fastapi.responses import JSONResponse

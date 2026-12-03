@@ -12,6 +12,7 @@ from uuid import uuid4
 import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
+from sqlalchemy import Delete
 
 from app.models.enums import CheckStatus, CheckType, Decision, NeedStatus
 from app.models.verification import HumanReview
@@ -248,6 +249,9 @@ async def test_invariant_08_idempotency():
         {"id": "x"},
         201,
     )
+    cleanup = db.execute.await_args_list[0].args[0]
+    assert isinstance(cleanup, Delete)
+    assert "expires_at" in str(cleanup)
 
 
 @pytest.mark.asyncio

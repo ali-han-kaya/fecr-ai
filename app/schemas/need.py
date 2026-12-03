@@ -5,7 +5,7 @@
 2. Alman telefonu
 3. İsim (titled + simple)
 
-PII tespit edilirse ValueError fırlatır — router bunu 422'ye çevirir.
+PII tespit edilirse ValueError fırlatır — hedef 422; v0.1'de serileştirme 500 üretir (spec §14.2).
 """
 from pydantic import BaseModel, Field, field_validator, HttpUrl
 from uuid import UUID
@@ -31,7 +31,7 @@ class NeedCreate(BaseModel):
     @field_validator("requester_ref")
     @classmethod
     def no_pii(cls, v: str) -> str:
-        """D4: 3 pattern'den biri eşleşirse PII var → ValueError → 422."""
+        """D4: 3 pattern'den biri eşleşirse PII var → ValueError; hedef 422, v0.1'de 500 (spec §14.2)."""
         if not v:
             return v
         is_pii, pattern = contains_pii(v)
