@@ -21,8 +21,8 @@ deterministik biçimde kanıtlamak. Hiçbir adım olasılıksal değildir; "AI d
 denen şey, 5 deterministik kontrolün insan tarafından işaretlenmesidir.
 
 **Kapsam içi:** kurum kaydı, ihtiyaç kaydı, kaynak snapshot'ı (hibrit), 5 doğrulama
-kontrolü, insan incelemesi, public doğrulanmış kart listesi, etki kaydı, audit log,
-föy/export.
+kontrolü, insan incelemesi, public doğrulanmış kart listesi (uç v0.1'de 422 —
+§14.2), etki kaydı, audit log, föy/export.
 
 **Kapsam dışı (v0.1):** son kullanıcı hesapları, ödeme, eşleştirme motoru, AI çıkarımı,
 çok dilli arayüz, GDPR silme/ihraç uçları (bkz. §14.1).
@@ -264,8 +264,8 @@ v0.1'de okunup davranışı **değiştirmeyen** değişkenler: `API_KEY`,
 
 - **Kimlik:** admin ve reviewer kimlikleri yalnız header ile taşınır; oturum veya imza
   yoktur.
-- **Rate limit:** global 60/dk/IP + inceleme, kontrol ve impact uçlarında 8/dk. Limit
-  süreç-içidir; çoklu worker'da paylaşılmaz.
+- **Rate limit:** 60/dk/IP (`/health` ve `/` hariç) + inceleme, kontrol ve impact
+  uçlarında 8/dk. Limit süreç-içidir; çoklu worker'da paylaşılmaz.
 - **Başlıklar:** HSTS, `X-Frame-Options: DENY`, `CSP: default-src 'none'`,
   `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`.
 - **CORS:** geliştirmede `*`; prod'da `*` yasak ve placeholder origin'e düşülür.
