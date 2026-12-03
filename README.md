@@ -20,7 +20,7 @@ Kodda enforce — `app/services/state_machine.py`, `app/utils/pii.py`, `app/rout
 1. PII minimization (requester_ref 3 regex)
 2. Provenance (source_url + snapshot hash)
 3. State machine deterministik (VERIFIED sadece human + tüm checks)
-4-11. Demo isolation, idempotency, partner guard, freshness, vb. — bkz IMPLEMENTATION_SPEC.md
+4-11. Demo isolation, idempotency, partner guard, freshness, vb. — bkz `FECR-MISKIN_v0.1_IMPLEMENTATION_SPEC.md`
 
 ## Çalıştırma
 
