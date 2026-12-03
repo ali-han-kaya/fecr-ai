@@ -1,0 +1,95 @@
+name: CI — test, lint, build, security
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: fecr_test
+          POSTGRES_USER: fecr
+          POSTGRES_PASSWORD: fecr
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U fecr -d fecr_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: pytest -q --junitxml=_KOSU/gate/junit.xml --cov=app --cov-report=term-missing --cov-report=xml --cov-fail-under=70
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: junit-coverage
+          path: |
+            _KOSU/gate/junit.xml
+            coverage.xml
+      - run: alembic upgrade head --sql | head -n 50
+        env:
+          DATABASE_URL: postgresql+asyncpg://fecr:fecr@localhost:5432/fecr_test
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install ruff
+      - run: ruff check app/ --output-format=github
+      - run: ruff format --check app/
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install bandit
+      - run: bandit -r app/ -ll -f json -o bandit.json || true
+      - run: cat bandit.json | head -n 100
+      - name: Trivy scan
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: table
+          exit-code: '1'
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          target: runtime
+          push: false
+          tags: fecr:ci-${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy-check:
+    runs-on: ubuntu-latest
+    needs: [test, lint, security, build]
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "All gates passed — ready for deploy"
+      - run: docker compose -f docker-compose.yml config > /dev/null
+      - run: docker compose -f docker-compose.prod.yml config > /dev/null

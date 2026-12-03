@@ -1,0 +1,54 @@
+{
+  "_aciklama": "FECR-MISKIN v0.1 ULTRA — KFAZ0 BASELINE. MEVCUT_KOD modu, gercek olcumle dolduruldu.",
+  "mod": "MEVCUT_KOD",
+  "olculdu": "2026-08-30T17:04:41.202832+00:00",
+  "test": {
+    "kosan": 9,
+    "basarisiz": 0,
+    "hata": 0,
+    "atlanan": 0,
+    "kapsam_yuzde": null
+  },
+  "test_adlari": [
+    "test_audit_every_transition",
+    "test_demo_flag",
+    "test_no_partnership_claim",
+    "test_pii_rejection",
+    "test_source_url_required_for_need",
+    "test_org_cannot_be_partner_by_default",
+    "test_source_url_required",
+    "test_verified_not_directly_writable",
+    "test_state_machine_deterministic"
+  ],
+  "test_komutu_cikis_kodu": 0,
+  "kod_profil_yolu": "kod_profil.json",
+  "kod_profil_sha256": "8f416ce285f6e8b0e8884a8661e719974ddce1cd8d85da6c1e6a30f0477cf810",
+  "scripts_sha256": {
+    "scripts/api_surface.py": "66e59686cab61e7f3ca83a0c38411c72ca9cbdfedec76335eef95fd277a6f0c7",
+    "scripts/apply_routing.py": "7e97fca8dc63b8bd06a5c4b5fa6a74302607ca1018d9c1d71c22245c6d15be85",
+    "scripts/budget_guard.py": "9648b5fd74ff2722e6d90d4227295324c8d981755a29a5781c02bb59eb8d129c",
+    "scripts/chg_reconcile.py": "ab254efae73396ded246ababb9a3c0656452341b925e3f70c876731a1437be85",
+    "scripts/dep_audit.py": "a181b02e5fbaa5755dbee21ef8477a8347a5858c8aa178ef6319beee73ee0084",
+    "scripts/freeze_check.py": "64c5b0fd60a0993ea7ae5e09dd5275abfdb4680ab3e4bd87ec4f1c094a36a99b",
+    "scripts/imzala.py": "4ddca251b6d65205af5d30044ba96b6e7e3d21dc023c138bc9a36a9846ed96d5",
+    "scripts/kod_gate_merge.py": "6ea539bcd7eb3e60488507ee54dc6cee9d09525ba16b8d71243fe7773d878b43",
+    "scripts/kod_selftest.py": "13f0525a396030f8e1939cde17aefd874572272cfb84d776048c9590f37203cb",
+    "scripts/perm_lint.py": "868b920ee28a6c53a452e831e87213958c2e6dbad458775b311957315c0edb81",
+    "scripts/secret_scan.py": "68ddf45defd3c337a5c221f40fc7f4d3360ad5ec7eb3a40835cd237a6cd359e2",
+    "scripts/test_attest.py": "b9f6ce5727fb7d0afbb384642825ef52dd30b4d243a82620ca9f2ce929e43d90",
+    "scripts/check_code_integrity.sh": "0ff465c036eb8baee5f51b9750896c8b2c09fa609589922958e2a04957aef859",
+    "scripts/kos_faz.sh": "de32d27876a95f74a9cdb03f25471272a03c723d3fedd9b273455a34905235f1",
+    "scripts/kur.sh": "d354a5794be1e3450d46e46112be433d27ee4faa7f638a8472552e7b06b5dc05"
+  },
+  "dondurulan": {},
+  "dis_imza": [],
+  "olculmeyen": [
+    "kapsam_yuzde: pytest-cov veya coverage.py kurulu degil, KFAZ0'da olculemedi",
+    "dis_imza: api_surface.py kademe=T3 -> DUSUK_GUVEN, dis imza envanteri olumlu karar uretemez",
+    "build_komutu: kod_profil.json'da bos, CALISTIRILMADI",
+    "lint_komutu: kod_profil.json'da bos, CALISTIRILMADI",
+    "imza_komutu: kod_profil.json'da bos, CALISTIRILMADI"
+  ],
+  "temiz_agac": true,
+  "temiz_agac_imzasi": null
+}
