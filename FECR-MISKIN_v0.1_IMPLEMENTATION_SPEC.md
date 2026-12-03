@@ -65,7 +65,7 @@ ENUM'lar: `need_status`, `check_type`, `check_status`, `decision_type`, `action_
 |---|---|---|---|
 | 1 | PII minimization | `app/utils/pii.py`; `app/schemas/need.py:31-43`; savunma dalı `app/routers/needs.py:48-51` | **500** (`ValueError` serileştirme hatası); hedef 422 — bkz §14.2 |
 | 2 | Provenance | `source_url` zorunlu; SHA-256 `content_hash`; `fetch_status` (`app/utils/source.py:24-84`) | `auto_failed` + URL hash'ine düşüş |
-| 3 | Deterministik durum makinesi | `VALID_TRANSITIONS` + `can_transition` (`app/services/state_machine.py:18-34`) | `409 INVALID_STATE_TRANSITION` |
+| 3 | Deterministik durum makinesi | `VALID_TRANSITIONS` + `can_transition`; tazelik dalı istisna (`app/services/state_machine.py:18-34`, `app/routers/reviews.py:27-39`) | `409 INVALID_STATE_TRANSITION`; tazelik dalı `409 NEED_EXPIRED` |
 | 4 | Doğrulama bütünlüğü | `all_checks_passed` — 5 tipin tamamı `passed` (`app/services/verification.py:28-34`) | `400 CHECKS_NOT_PASSED` |
 | 5 | Tazelik | `is_fresh`, 7 gün; inceleme anında (`app/services/state_machine.py:37-44`, `app/routers/reviews.py:27-39`) | `409 NEED_EXPIRED` |
 | 6 | İnsan kapısı | `VERIFIED` yalnız `review_need` + `decision=approved` içinde yazılır (`app/routers/reviews.py:99-115`) | `409 NOT_IN_REVIEWABLE_STATE` |
@@ -73,7 +73,7 @@ ENUM'lar: `need_status`, `check_type`, `check_status`, `decision_type`, `action_
 | 8 | Idempotency | 16–255 karakter; 24 saat cache (`app/utils/idempotency.py`) | `400 IDEMPOTENCY_KEY_INVALID` |
 | 9 | Demo izolasyonu | public sorgu varsayılan `is_demo=false` (`app/routers/public.py:34-40`) | demo kartları varsayılan görünmez |
 | 10 | Etki kanıtı | yalnız `VERIFIED` ihtiyaç + aynı ihtiyaca ait `HumanReview` (`app/routers/impact.py:40-51`) | `400 NEED_NOT_VERIFIED`, `400 SOURCE_VERIFICATION_ID_INVALID` |
-| 11 | Partner guard | `POST`'ta `is_partner` daima `false`; `PATCH` doc zorunlu (`app/routers/organizations.py:30-37,73-78`) | `422 PARTNERSHIP_DOC_REQUIRED` |
+| 11 | Partner guard | `POST`'ta `is_partner` daima `false`; `PATCH`'te `is_partner=true` için doc zorunlu (`app/routers/organizations.py:30-37,73-78`) | `422 PARTNERSHIP_DOC_REQUIRED` |
 
 **Kapsam notları.** (1) PII doğrulaması yalnız `requester_ref` alanını kapsar; dört
 pattern vardır: e-posta, Alman telefonu, `Herr/Frau` + isim, iki kelimeli büyük harf
@@ -97,6 +97,8 @@ zorunlu olduğu için eksik değer router'a ulaşmadan 422 üretir.
   (`is_verified_writable()` daima `False`).
 - `modified` kararı durumu değiştirmez; kayıt `IN_REVIEW` durumunda kalır.
 - Tazelik ihlali, inceleme anında `EXPIRED`'a geçiş üretir (`409 NEED_EXPIRED`).
+- Tazelik dalı `can_transition` denetlemez; `IN_REVIEW`, `REJECTED` ve `ARCHIVED`
+  dahil her durumdan `EXPIRED` yazabilir (`app/routers/reviews.py:27-39`).
 
 ## 6. Doğrulama akışı ve kontroller
 
@@ -214,7 +216,7 @@ Başlıca kodlar (tam liste `app/utils/errors.py`):
 | `PARTNERSHIP_DOC_REQUIRED` | 422 | `is_partner=true` için doc yok |
 | `SOURCE_VERIFICATION_ID_INVALID` | 400 | impact referansı bu ihtiyaca ait değil |
 | `ADMIN_KEY_INVALID` | 403 | admin anahtarı yanlış (eksik header 422) |
-| `REVIEWER_ID_MISSING` / `_INVALID` / `_NOT_FOUND` | 401 | boş/geçersiz/pasif reviewer (başlık hiç yoksa 422) |
+| `REVIEWER_ID_MISSING` / `_INVALID` / `_NOT_FOUND` | 401 | boş/geçersiz/pasif reviewer (başlık hiç yoksa 422); admin uçlarında `REVIEWER_NOT_FOUND` ayrıca 404 |
 | `INVALID_CHECK_TYPE` / `INVALID_CHECK_STATUS` | 400 | kontrol enum'u geçersiz |
 | `REVIEWER_ALREADY_EXISTS` | 409 | e-posta zaten kayıtlı |
 | `RATE_LIMITED` | 429 | limit aşıldı (`Retry-After`) |
