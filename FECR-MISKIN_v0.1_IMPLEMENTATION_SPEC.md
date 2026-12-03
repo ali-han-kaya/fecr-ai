@@ -9,8 +9,8 @@
 
 Bu belge **kodda enforce edilen sözleşmeyi** tanımlar. Invariant'lar normatiftir: kod ile
 belge çelişirse invariant kazanır ve kod düzeltilir. Uygulama noktaları dosya/satır olarak
-verilmiştir. Numaralandırma bu belgeyle kanonikleşir; kod yorumlarında invariant'lar
-zaman zaman adlarıyla anılır.
+verilmiştir. Numaralandırma bu belgeyle kanonikleşir; `app/routers/reviews.py:100` gibi
+eski yorumlar aynı kuralı farklı numarayla anabilir.
 
 ---
 
@@ -25,7 +25,7 @@ kontrolü, insan incelemesi, public doğrulanmış kart listesi, etki kaydı, au
 föy/export.
 
 **Kapsam dışı (v0.1):** son kullanıcı hesapları, ödeme, eşleştirme motoru, AI çıkarımı,
-çok dilli arayüz, GDPR silme/ihraç uçları (bkz. §14).
+çok dilli arayüz, GDPR silme/ihraç uçları (bkz. §14.1).
 
 ## 2. Aktörler ve kimlik
 
@@ -61,48 +61,26 @@ ENUM'lar: `need_status`, `check_type`, `check_status`, `decision_type`, `action_
 
 ## 4. 11 Invariant
 
-| # | Invariant | Uygulama | İhlal davranışı |
+| # | Invariant | Uygulama | v0.1'de gözlenen ihlal |
 |---|---|---|---|
-| 1 | PII minimization | `app/utils/pii.py`; `app/schemas/need.py:31-43`; `app/routers/needs.py:48-51` | `422 PII_DETECTED` |
+| 1 | PII minimization | `app/utils/pii.py`; `app/schemas/need.py:31-43`; savunma dalı `app/routers/needs.py:48-51` | **500** (`ValueError` serileştirme hatası); hedef 422 — bkz §14.2 |
 | 2 | Provenance | `source_url` zorunlu; SHA-256 `content_hash`; `fetch_status` (`app/utils/source.py:24-84`) | `auto_failed` + URL hash'ine düşüş |
 | 3 | Deterministik durum makinesi | `VALID_TRANSITIONS` + `can_transition` (`app/services/state_machine.py:18-34`) | `409 INVALID_STATE_TRANSITION` |
 | 4 | Doğrulama bütünlüğü | `all_checks_passed` — 5 tipin tamamı `passed` (`app/services/verification.py:28-34`) | `400 CHECKS_NOT_PASSED` |
 | 5 | Tazelik | `is_fresh`, 7 gün; inceleme anında (`app/services/state_machine.py:37-44`, `app/routers/reviews.py:27-39`) | `409 NEED_EXPIRED` |
 | 6 | İnsan kapısı | `VERIFIED` yalnız `review_need` + `decision=approved` içinde yazılır (`app/routers/reviews.py:99-115`) | `409 NOT_IN_REVIEWABLE_STATE` |
-| 7 | Kaynak URL zorunlu | `app/routers/needs.py:44-46` + `HttpUrl` | `400 SOURCE_URL_REQUIRED` |
+| 7 | Kaynak URL zorunlu | `HttpUrl` şeması; savunma dalı `app/routers/needs.py:44-46` | şema `422`; `400 SOURCE_URL_REQUIRED` dalı pratikte ulaşılamaz |
 | 8 | Idempotency | 16–255 karakter; 24 saat cache (`app/utils/idempotency.py`) | `400 IDEMPOTENCY_KEY_INVALID` |
 | 9 | Demo izolasyonu | public sorgu varsayılan `is_demo=false` (`app/routers/public.py:34-40`) | demo kartları varsayılan görünmez |
 | 10 | Etki kanıtı | impact, aynı ihtiyaca ait `HumanReview` ister (`app/routers/impact.py:46-51`) | `400 SOURCE_VERIFICATION_ID_INVALID` |
 | 11 | Partner guard | `POST`'ta `is_partner` daima `false`; `PATCH` doc zorunlu (`app/routers/organizations.py:30-37,73-78`) | `422 PARTNERSHIP_DOC_REQUIRED` |
 
-### 4.1 Invariant notları ve kapsam sınırları
-
-1. **PII minimization.** Doğrulama yalnızca `requester_ref` alanına uygulanır. Dört
-   pattern: e-posta, Alman telefonu, `Herr/Frau` + isim, iki kelimeli büyük harf isim.
-   `BER-`, `TAFEL-`, `REQ-`, `FECR-` önekleri kurum kodu sayılır ve isim pattern'i
-   atlanır; e-posta/telefon yine yakalanır.
-2. **Provenance.** Snapshot üç durumdan biriyle yazılır: `auto_fetched`, `manual`,
-   `auto_failed`. Fetch başarısızsa içerik olarak URL hash'lenir ve `raw_content`
-   boş bırakılır; `fetch_error` saklanır.
-3. **Durum makinesi.** `VERIFIED` doğrudan yazılamaz (`is_verified_writable()` daima
-   `False`). Tek yol `IN_REVIEW` + onay + tüm kontrollerin geçmesidir.
-4. **Doğrulama bütünlüğü.** Kontroller `POST /needs` sırasında 5 `pending` kayıt olarak
-   oluşturulur. Biri bile eksik veya `passed` değilse `all_checks_passed` `False` döner.
-5. **Tazelik.** v0.1'de scheduler yoktur; tazelik yalnızca inceleme anında değerlendirilir.
-   Süresi geçen ihtiyaç `EXPIRED` durumuna yazılır ve audit'lenir.
-6. **İnsan kapısı.** Otomatik hiçbir yol `VERIFIED` üretmez; karar bir reviewer
-   kaydına bağlıdır.
-7. **Kaynak URL.** `source_url` olmadan ihtiyaç oluşturulamaz. Şema zaten `HttpUrl`
-   ister; router kontrolü savunma katmanıdır.
-8. **Idempotency.** Anahtar 16–255 karakter, yalnız alfanümerik + `-` + `_` olabilir.
-   Aynı anahtar 24 saat içinde aynı yanıtı döndürür.
-9. **Demo izolasyonu.** Public uç yalnız `VERIFIED` kayıtları döndürür; `include_demo`
-   verilmedikçe `is_demo=true` kartlar listelenmez.
-10. **Etki kanıtı.** Etki kaydı yalnız `VERIFIED` ihtiyaç için ve o ihtiyaca ait bir
-    insan incelemesine referansla açılır.
-11. **Partner guard.** `POST /organizations` gövdesinde `is_partner` alanı yoktur.
-    `true` yalnız admin `PATCH` ile ve `partnership_doc_url` ile mümkündür; her geçiş
-    audit'lenir.
+**Kapsam notları.** (1) PII doğrulaması yalnız `requester_ref` alanını kapsar; dört
+pattern vardır: e-posta, Alman telefonu, `Herr/Frau` + isim, iki kelimeli büyük harf
+isim. `BER-`, `TAFEL-`, `REQ-`, `FECR-` önekleri kurum kodu sayılır ve isim pattern'i
+atlanır; e-posta/telefon yine yakalanır. (2) Fetch başarısızsa içerik olarak URL
+hash'lenir, `raw_content` boş kalır, `fetch_error` saklanır. (7) `source_url` şemada
+zorunlu olduğu için eksik değer router'a ulaşmadan 422 üretir.
 
 ## 5. Durum makinesi
 
@@ -115,13 +93,15 @@ ENUM'lar: `need_status`, `check_type`, `check_status`, `decision_type`, `action_
 | `EXPIRED` | — (terminal) |
 | `ARCHIVED` | — (terminal) |
 
-Kurallar:
-
-- `VERIFIED` yalnız `IN_REVIEW` durumundan türetilir.
+- `VERIFIED` yalnız `IN_REVIEW` durumundan türetilir; doğrudan yazılamaz
+  (`is_verified_writable()` daima `False`).
 - `modified` kararı durumu değiştirmez; kayıt `IN_REVIEW` durumunda kalır.
 - Tazelik ihlali, inceleme anında `EXPIRED`'a geçiş üretir (`409 NEED_EXPIRED`).
 
-## 6. Doğrulama akışı
+## 6. Doğrulama akışı ve kontroller
+
+Beş kontrol tipi (`app/models/enums.py`): `organization`, `source`, `need`, `amount`,
+`freshness`.
 
 1. `POST /api/v1/needs` → ihtiyaç `SUBMITTED`; 5 kontrol `pending` oluşturulur.
 2. Reviewer kontrolleri işaretler: `POST /needs/{id}/checks/{type}/{status}`.
@@ -134,6 +114,7 @@ Kurallar:
 
 | Metot | Yol | Kimlik | Amaç |
 |---|---|---|---|
+| `GET` | `/` | — | sürüm ve uç envanteri |
 | `POST` | `/api/v1/organizations` | admin | kurum oluştur (partner daima `false`) |
 | `PATCH` | `/api/v1/organizations/{id}/partner-status` | admin | partner durumu + doc URL |
 | `GET` | `/api/v1/organizations/{id}` | — | kurum detayı |
@@ -142,16 +123,43 @@ Kurallar:
 | `GET` | `/api/v1/needs/{id}` | — | ihtiyaç detayı |
 | `POST` | `/api/v1/needs/{id}/review` | reviewer | insan kararı |
 | `POST` | `/api/v1/needs/{id}/checks/{type}/{status}` | reviewer | kontrol güncelle |
-| `GET` | `/api/v1/needs/public` | — | doğrulanmış kartlar (cursor) |
+| `GET` | `/api/v1/needs/public` | — | doğrulanmış kartlar (v0.1'de 422 — §14.2) |
 | `GET` | `/api/v1/needs/{id}/dossier` | — | Türkçe markdown föy |
 | `GET` | `/api/v1/needs/{id}/export` | — | föy aliasesi |
 | `POST` | `/api/v1/impact-events` | admin | etki kaydı |
 | `GET` | `/api/v1/audit-logs/{entity_type}/{entity_id}` | admin | audit geçmişi |
 | `POST` | `/api/v1/reviewers` | admin | reviewer oluştur |
 | `GET` | `/api/v1/reviewers` | admin | reviewer listesi |
+| `GET` | `/api/v1/reviewers/{id}` | admin | reviewer detayı |
 | `PATCH` | `/api/v1/reviewers/{id}/deactivate` | admin | reviewer pasifleştir |
 | `GET` | `/health`, `/health/live`, `/health/ready`, `/health/startup`, `/ready` | — | sağlık |
 | `GET` | `/metrics` | — | Prometheus |
+
+### 7.1 İstek gövdeleri ve alan sınırları
+
+`POST /api/v1/needs` (`NeedCreate`):
+
+| Alan | Tip | Kural |
+|---|---|---|
+| `organization_id` | UUID | zorunlu |
+| `title` | string | 3–255 |
+| `description` | string | 10–5000 |
+| `quantity` | int | 1–1.000.000, opsiyonel |
+| `unit` | string | ≤ 50, opsiyonel |
+| `cost_estimate` | float | 0–1.000.000, opsiyonel |
+| `currency` | string | ≤ 3, varsayılan `EUR` |
+| `source_type` | string | varsayılan `organization_provided` (bkz §14.2) |
+| `source_url` | HttpUrl | zorunlu |
+| `source_snapshot_id` | UUID | opsiyonel |
+| `requester_ref` | string | 3–120, PII içeremez |
+| `is_demo` | bool | varsayılan `false` |
+
+`POST /api/v1/organizations`: `name` 2–255, `source_url` HttpUrl.
+`POST /api/v1/needs/{id}/review`: `decision` ∈ {`approved`,`rejected`,`modified`},
+`comment` 5–2000.
+`POST /api/v1/impact-events`: `need_id`, `action_type` ∈ {`external_link_click`,
+`donation_confirmed`, `fulfillment_confirmed`}, `source_verification_id`, opsiyonel
+`event_metadata`.
 
 Public uçta sayfalama imleç tabanlıdır: `limit` varsayılan 20, üst sınır 100; imleç
 `created_at|id` çiftinin base64'üdür.
@@ -168,10 +176,12 @@ v0.1 gerçeği: `error_response()` bir `HTTPException` döndürür; FastAPI bunu
 `{"detail": {...}}` altında serileştirir. 422 doğrulama handler'ı ve 500 handler'ı ise
 düz zarf döndürür. Tek zarf v0.2 hedefidir; istemciler iki biçimi de karşılamalıdır.
 
+Başlıca kodlar (tam liste `app/utils/errors.py`):
+
 | Kod | HTTP | Anlam |
 |---|---|---|
-| `PII_DETECTED` | 422 | `requester_ref` PII içeriyor |
-| `SOURCE_URL_REQUIRED` | 400 | kaynak URL yok |
+| `PII_DETECTED` | 422 hedef | v0.1'de 500 — §14.2 |
+| `SOURCE_URL_REQUIRED` | 400 | savunma dalı; şema zaten 422 verir |
 | `ORG_NOT_FOUND` / `NEED_NOT_FOUND` | 404 | kayıt yok |
 | `INVALID_STATE_TRANSITION` | 409 | geçiş tabloda yok |
 | `NOT_IN_REVIEWABLE_STATE` | 409 | kayıt `IN_REVIEW` değil |
@@ -180,18 +190,22 @@ düz zarf döndürür. Tek zarf v0.2 hedefidir; istemciler iki biçimi de karş�
 | `IDEMPOTENCY_KEY_INVALID` | 400 | anahtar biçimi hatalı |
 | `PARTNERSHIP_DOC_REQUIRED` | 422 | `is_partner=true` için doc yok |
 | `SOURCE_VERIFICATION_ID_INVALID` | 400 | impact referansı bu ihtiyaca ait değil |
+| `ADMIN_KEY_INVALID` | 403 | admin anahtarı yanlış (eksik header 422) |
+| `REVIEWER_ID_MISSING` / `_INVALID` / `_NOT_FOUND` | 401 | reviewer kimliği geçersiz |
+| `INVALID_CHECK_TYPE` / `INVALID_CHECK_STATUS` | 400 | kontrol enum'u geçersiz |
+| `REVIEWER_ALREADY_EXISTS` | 409 | e-posta zaten kayıtlı |
 | `RATE_LIMITED` | 429 | limit aşıldı (`Retry-After`) |
 | `INTERNAL_ERROR` | 500 | beklenmeyen hata |
 | `VALIDATION_ERROR` | 422 | şema doğrulaması |
 
 ## 9. Idempotency semantiği
 
-- Başlık: `Idempotency-Key`, opsiyonel.
+- Başlık: `Idempotency-Key`, opsiyonel; yalnız `POST /api/v1/needs` okur.
 - Biçim: 16–255 karakter; `[A-Za-z0-9_-]`.
 - Davranış: aynı anahtar 24 saat içinde tekrar gelirse orijinal yanıt gövdesi ve durum
   kodu döner; yeni kayıt oluşmaz.
-- Kapsam: v0.1'de anahtar globaldir (organizasyon veya uç bazında kapsanmaz). Bu bir
-  v0.1 sınırıdır; bkz. §14.
+- Kapsam: v0.1'de anahtar globaldir (organizasyon veya uç bazında kapsanmaz); PK yalnız
+  `key` alanıdır. Bkz. §14.2.
 
 ## 10. Snapshot ve provenance modeli
 
@@ -202,6 +216,7 @@ düz zarf döndürür. Tek zarf v0.2 hedefidir; istemciler iki biçimi de karş�
 - **Auto-failed:** içerik olarak URL hash'lenir, `raw_content` boş kalır, `fetch_error`
   saklanır.
 - `source_snapshots` tablosu kurum ve ihtiyaç kayıtları için ortak provenance deposudur.
+- `fetch_status` değerleri: `auto_fetched`, `manual`, `auto_failed`.
 
 ## 11. Konfigürasyon
 
@@ -247,31 +262,49 @@ v0.1'de okunup davranışı **değiştirmeyen** değişkenler: `API_KEY`,
 Canlılık kontrolü gerekiyorsa `/ready` kullanılmalıdır; `/health` yalnızca bilgi
 amaçlıdır.
 
-## 14. v0.1 bilinen sınırlar
+## 14. Sınırlar ve bilinen hatalar
 
-Bunlar bilinçli kapsam sınırlarıdır; invariant ihlali değildir. v0.2 yol haritasına
-girdiler:
+### 14.1 Kapsam dışı (bilinçli)
 
-- Okuma uçlarında kimlik doğrulama yoktur: `GET /organizations/{id}`,
-  `GET /needs/{id}`, `GET /needs/{id}/dossier|export`. UUID'yi bilen okur.
-- `source_snapshot_id` istemciden geldiğinde varlık kontrolü yapılmaz.
-- `source_type` şemada serbest `str`'dir; geçersiz değer 500 üretir.
-- `GET /api/v1/needs/public` rota gölgelemesi nedeniyle 422 döner; `/{need_id}` daha
-  önce kayıtlıdır.
-- Idempotency anahtarı globaldir; PK yalnız `key` alanıdır.
-- PII doğrulaması yalnız `requester_ref` alanını kapsar; `title` ve `description`
-  serbest metindir.
-- Test katmanı ağırlıklı birim seviyesindedir; HTTP sözleşme testleri ve DB fixture
-  yoktur.
-- Rate limit süreç-içidir; yatay ölçekte etkin değildir.
-- `/metrics` kimliksizdir.
-- Audit log değiştirilebilir; hash zinciri yoktur.
+- Son kullanıcı hesapları, ödeme, eşleştirme motoru, AI çıkarımı, çok dilli arayüz.
+- GDPR silme/ihraç uçları: denek bazında `DELETE`/`export` yoktur; saklama süresi
+  politikası uygulanmaz. Berlin pilotu öncesi gereklidir.
+- Audit log hash zinciri ve değiştirilemezlik garantisi.
+- Yatay ölçek için paylaşımlı rate limit (Redis) ve kimlik doğrulamalı `/metrics`.
+
+### 14.2 Bilinen hatalar (düzeltme bekliyor)
+
+- **PII reddi 500 döner.** `schemas/need.py:31-43` `ValueError` fırlatır; 422 handler'ı
+  `exc.errors()` içindeki `ValueError` nesnesini JSON'a yazamaz
+  (`TypeError: Object of type ValueError is not JSON serializable`) ve istek 500 olur.
+  Router'daki `PII_DETECTED` dalı bu nedenle ulaşılamaz. Hedef 422.
+- **`GET /api/v1/needs/public` 422 döner.** `/{need_id}` route'u daha önce kayıtlı
+  olduğu için `/public` yolunu gölgeler.
+- **Okuma uçlarında kimlik doğrulama yoktur.** `GET /organizations/{id}`,
+  `GET /needs/{id}`, `GET /needs/{id}/dossier|export` UUID bilen herkese açıktır.
+- **`source_snapshot_id` doğrulanmaz.** İstemci var olmayan bir UUID gönderirse FK
+  ihlali 500 üretir; `SourceSnapshot` tablosunda `organization_id` yoktur.
+- **`source_type` serbest `str`'dir.** Geçersiz değer 500 üretir; ayrıcalıklı değerler
+  (`admin_provided`, `system_generated`) istemci tarafından gönderilebilir.
+- **Idempotency anahtarı globaldir.** PK yalnız `key` alanıdır; aynı anahtar başka bir
+  organizasyon adına gönderilirse ilk yanıt gövdesi döner.
+- **PII yalnız `requester_ref`'te denetlenir.** `title` ve `description` serbest
+  metindir; public uçta döner.
+- **Test kapsamı kısmi.** Sağlık/metrik uçlarında `TestClient` testleri vardır; domain
+  uçları (needs, reviews, org, impact) için HTTP sözleşme testi ve DB fixture yoktur.
+- **Rate limit süreç-içidir.** Çoklu worker'da paylaşılmaz; `X-Forwarded-For` koşulsuz
+  güvenilir.
+- **`/health` yanlış yeşil verir.** DB yokken 200 `degraded` döner; Dockerfile ve
+  compose healthcheck'leri bu ucu kullandığı için konteyner sağlıklı görünür.
+- **`/metrics` kimliksizdir.**
 
 ## 15. Değişiklik politikası
 
 - Invariant değişikliği **major** sürüm gerektirir.
 - Her invariant için en az bir kod yolu ve bir test bulunmalıdır.
 - Spec ve kod aynı commit'te güncellenir; spec geriye dönük sessizce değiştirilmez.
+- §14.2'deki bir hata düzeltildiğinde satır bu bölümden çıkarılır ve ilgili invariant
+  satırı güncellenir.
 
 ## 16. Referanslar
 
@@ -281,3 +314,4 @@ girdiler:
 - `alembic/versions/0001_initial.py` — şema
 - `app/services/state_machine.py` — durum makinesi
 - `app/utils/pii.py` — PII pattern'leri
+- `app/utils/errors.py` — hata kodları

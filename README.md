@@ -7,7 +7,7 @@ Berlin pilotu. AI yok. Deterministik güven zinciri. 11 invariant kodda enforce.
 ## ULTRA nedir? (Minimax üzerine optimizasyon)
 
 Meta AI → Minimax → **ULTRA**:
-- Minimax'ın tüm kazanımları korundu (enums, PII 3 regex, idempotency, cursor pagination, snapshot hibrit, reviewer allow-list, freshness, D7 tek hata formatı).
+- Minimax'ın tüm kazanımları korundu (enums, PII 4 pattern, idempotency, cursor pagination, snapshot hibrit, reviewer allow-list, freshness, D7 tek hata formatı).
 - **Kritik bug düzeltildi**: `app/main.py:26` audit router import ediyordu ama dosya yoktu → `app/routers/audit.py` eklendi.
 - Production hardening: security headers, rate limit (60/dk), Request-ID, DB health check, lifespan guard, pool tuning, CORS prod sıkılaştırma.
 - PII allowlist: `BER-`, `TAFEL-`, `REQ-` kurum kodları false positive değil.
@@ -50,7 +50,7 @@ uvicorn app.main:app --reload
 - `GET    /api/v1/reviewers` (admin)
 - `GET    /health` + `GET /ready` (ULTRA)
 
-Tüm hatalar: `{"error_code": "...", "message": "...", "details": {...}}` — D7
+Hata sözleşmesi: hedef `{"error_code", "message", "details"}`; v0.1'de HTTPException yolu `detail` altında sarılır — bkz spec §8.
 Demo: `GET /public?include_demo=false` default. `is_demo=true` → UI'da DEMO DATA.
 
 ## Güvenlik
