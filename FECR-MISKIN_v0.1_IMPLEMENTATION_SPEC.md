@@ -66,7 +66,7 @@ ENUM'lar: `need_status`, `check_type`, `check_status`, `decision_type`, `action_
 | 1 | PII minimization | `app/utils/pii.py`; `app/schemas/need.py:31-43`; savunma dalı `app/routers/needs.py:48-51` | **500** (`ValueError` serileştirme hatası); hedef 422 — bkz §14.2 |
 | 2 | Provenance | `source_url` zorunlu; SHA-256 `content_hash`; `fetch_status` (`app/utils/source.py:24-84`) | `auto_failed` + URL hash'ine düşüş |
 | 3 | Deterministik durum makinesi | `VALID_TRANSITIONS` + `can_transition`; tazelik dalı istisna (`app/services/state_machine.py:18-34`, `app/routers/reviews.py:27-39`) | `409 INVALID_STATE_TRANSITION`; tazelik dalı `409 NEED_EXPIRED` |
-| 4 | Doğrulama bütünlüğü | `all_checks_passed` — 5 tipin tamamı `passed` (`app/services/verification.py:28-34`) | `400 CHECKS_NOT_PASSED` |
+| 4 | Doğrulama bütünlüğü | `ensure_checks_exist` 5 tipi oluşturur; `all_checks_passed` en az 5 kaydın tamamının `passed` olduğunu denetler (`app/services/verification.py:16-34`) | `400 CHECKS_NOT_PASSED` |
 | 5 | Tazelik | `is_fresh`, 7 gün; inceleme anında (`app/services/state_machine.py:37-44`, `app/routers/reviews.py:27-39`) | `409 NEED_EXPIRED` |
 | 6 | İnsan kapısı | `VERIFIED` yalnız `review_need` + `decision=approved` içinde yazılır (`app/routers/reviews.py:99-115`) | `409 NOT_IN_REVIEWABLE_STATE` |
 | 7 | Kaynak URL zorunlu | `HttpUrl` şeması; savunma dalı `app/routers/needs.py:44-46` | şema `422`; `400 SOURCE_URL_REQUIRED` dalı pratikte ulaşılamaz |
@@ -84,7 +84,7 @@ zorunlu olduğu için eksik değer router'a ulaşmadan 422 üretir.
 
 ## 5. Durum makinesi
 
-| Mevcut | Geçişler |
+| Mevcut | Geçişler (`can_transition`) |
 |---|---|
 | `SUBMITTED` | `IN_REVIEW`, `EXPIRED` |
 | `IN_REVIEW` | `VERIFIED`, `REJECTED` |
@@ -181,7 +181,7 @@ v0.1'de rota gölgelemesi nedeniyle 422 döner (§14.2).
 | `ImpactEventOut` | `id, need_id, action_type, occurred_at, source_verification_id, event_metadata` |
 | `AuditLogOut` | `id, entity_type, entity_id, action, actor_id, timestamp, event_metadata` |
 | `SnapshotOut` | `id, url, captured_at, content_hash, raw_content, fetch_status, fetched_at, fetch_error` |
-| `dossier` / `export` | `{markdown, filename, radar}` (radar: 5 kontrol için 0 veya 100) |
+| `dossier` / `export` | `{markdown, filename, radar}` (radar: mevcut kontroller için 0 veya 100; kontrol yoksa `{}`) |
 | kontrol güncelleme | `{need_id, check_type, status, performed_by}` |
 | sağlık uçları | `{status, ...}`; `/health` ayrıca `db` ve `version` döner |
 
@@ -226,7 +226,7 @@ Başlıca kodlar (tam liste `app/utils/errors.py`):
 ## 9. Idempotency semantiği
 
 - Başlık: `Idempotency-Key`, opsiyonel; yalnız `POST /api/v1/needs` okur.
-- Biçim: 16–255 karakter; harf/rakam (`str.isalnum()`, Unicode dahil) veya `-`/`_`.
+- Biçim: 16–255 karakter; alfanümerik (`str.isalnum()`, Unicode dahil) veya `-`/`_`.
 - Davranış: aynı anahtar 24 saat içinde tekrar gelirse orijinal yanıt gövdesi ve durum
   kodu döner; yeni kayıt oluşmaz.
 - Kapsam: sorgu `(key, endpoint)` üzerinden yapılır; v0.1'de bu başlığı okuyan tek uç
