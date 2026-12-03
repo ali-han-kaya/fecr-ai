@@ -176,6 +176,10 @@ v0.1 gerçeği: `error_response()` bir `HTTPException` döndürür; FastAPI bunu
 `{"detail": {...}}` altında serileştirir. 422 doğrulama handler'ı ve 500 handler'ı ise
 düz zarf döndürür. Tek zarf v0.2 hedefidir; istemciler iki biçimi de karşılamalıdır.
 
+Kimlik başlıkları `Header(...)` ile zorunlu tanımlandığı için **eksik** başlık 422
+üretir; 401/403 yalnız başlık mevcut ama boş/geçersizken oluşur. Bu, `auth.py`
+docstring'inde yazan "eksikse 401" ifadesiyle çelişir.
+
 Başlıca kodlar (tam liste `app/utils/errors.py`):
 
 | Kod | HTTP | Anlam |
@@ -191,7 +195,7 @@ Başlıca kodlar (tam liste `app/utils/errors.py`):
 | `PARTNERSHIP_DOC_REQUIRED` | 422 | `is_partner=true` için doc yok |
 | `SOURCE_VERIFICATION_ID_INVALID` | 400 | impact referansı bu ihtiyaca ait değil |
 | `ADMIN_KEY_INVALID` | 403 | admin anahtarı yanlış (eksik header 422) |
-| `REVIEWER_ID_MISSING` / `_INVALID` / `_NOT_FOUND` | 401 | reviewer kimliği geçersiz |
+| `REVIEWER_ID_MISSING` / `_INVALID` / `_NOT_FOUND` | 401 | boş/geçersiz/pasif reviewer (başlık hiç yoksa 422) |
 | `INVALID_CHECK_TYPE` / `INVALID_CHECK_STATUS` | 400 | kontrol enum'u geçersiz |
 | `REVIEWER_ALREADY_EXISTS` | 409 | e-posta zaten kayıtlı |
 | `RATE_LIMITED` | 429 | limit aşıldı (`Retry-After`) |
