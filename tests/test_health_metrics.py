@@ -56,6 +56,9 @@ def test_docs_csp_allows_swagger_assets():
     assert "default-src 'none'" in csp
     assert "https://cdn.jsdelivr.net" in csp
     assert "https://fastapi.tiangolo.com" in csp
+    assert "'unsafe-inline'" in csp
+    assert "connect-src 'self'" in csp
+    assert "data:" in csp
     assert "SwaggerUIBundle" in docs.text
 
     api = client.get("/")
