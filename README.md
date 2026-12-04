@@ -21,22 +21,19 @@ Kanonik numaralandırma — kodla birebir. Ayrıntılı davranış sözleşmesi:
 
 | # | Invariant | Kod (dosya:satır) | Doğrulayan test |
 |---|---|---|---|
-| 1 | PII minimization | `app/utils/pii.py:38-68`; `app/schemas/need.py:31-43`; `app/routers/needs.py:48-51` | `test_invariant_01_pii_minimization` |
+| 1 | PII minimization | `app/utils/pii.py:38-68`; `app/schemas/need.py:31-43`; `app/routers/needs.py:49-52` | `test_invariant_01_pii_minimization` |
 | 2 | Provenance | `app/utils/source.py:24-26,44-84`; `app/schemas/need.py:26` | `test_invariant_02_provenance` |
 | 3 | Deterministik durum makinesi | `app/services/state_machine.py:20-36,49-51` | `test_invariant_03_state_machine` |
 | 4 | Doğrulama bütünlüğü | `app/services/verification.py:16-34` | `test_invariant_04_verification_integrity` |
 | 5 | Tazelik | `app/services/state_machine.py:39-46`; `app/routers/reviews.py:27-39` | `test_invariant_05_freshness` |
 | 6 | İnsan kapısı | `app/routers/reviews.py:90-115`; `app/services/state_machine.py:49-51` | `test_invariant_06_human_gate` |
-| 7 | Kaynak URL zorunlu | `app/schemas/need.py:26`; `app/routers/needs.py:44-46` | `test_invariant_07_source_url_required` |
+| 7 | Kaynak URL zorunlu | `app/schemas/need.py:26`; `app/routers/needs.py:45-47` | `test_invariant_07_source_url_required` |
 | 8 | Idempotency | `app/utils/idempotency.py:13-61` | `test_invariant_08_idempotency` |
 | 9 | Demo izolasyonu | `app/routers/public.py:23,33-40` | `test_invariant_09_demo_isolation` |
 | 10 | Etki kanıtı | `app/routers/impact.py:40-51` | `test_invariant_10_impact_evidence` |
 | 11 | Partner guard | `app/schemas/organization.py:8-12`; `app/routers/organizations.py:24-37,73-78` | `test_invariant_11_partner_guard` |
 
 `KAPSAMLI_KONTROL_RAPORU_2026-08-30.md` §2 tarihsel numaralandırmadır; kanonik liste bu tablodur.
-
-> §14.2 notu: `GET /api/v1/needs/public` v0.1'de `/{need_id}` route'u tarafından gölgelenir
-> ve 422 döner. 9. satır kod yolunu ve birim testini gösterir; canlı uç doğrulamasını değil.
 
 ## Kurulum ve doğrulama
 
@@ -124,17 +121,33 @@ docker compose start db
 
 - `POST   /api/v1/organizations` (admin, X-Admin-Key)
 - `PATCH  /api/v1/organizations/{id}/partner-status` (admin) — D3
+- `GET    /api/v1/organizations/{id}` (admin + X-Organization-Id)
 - `POST   /api/v1/snapshots` (admin) — D2 hibrit auto/manual
 - `POST   /api/v1/needs` (Idempotency-Key opsiyonel) — D8
-- `GET    /api/v1/needs/{id}`
+- `GET    /api/v1/needs/{id}` (admin + X-Organization-Id)
 - `POST   /api/v1/needs/{id}/review` (reviewer, X-Reviewer-Id zorunlu) — D1, B1, B3
 - `POST   /api/v1/needs/{id}/checks/{check_type}/{status}` (reviewer)
-- `GET    /api/v1/needs/public?include_demo=false&limit=20&cursor=...` — D9, D10
+- `GET    /api/v1/needs/public?include_demo=false&limit=20&cursor=...` — D9, D10 (kimliksiz)
+- `GET    /api/v1/needs/{id}/dossier` + `/export` (admin + X-Organization-Id)
 - `POST   /api/v1/impact-events` (admin) — invariant 10
 - `GET    /api/v1/audit-logs/{entity_type}/{entity_id}` (admin)
 - `POST   /api/v1/reviewers` (admin) — D1
 - `GET    /api/v1/reviewers` (admin)
 - `GET    /health` + `GET /ready` (ULTRA)
+
+Okuma kapsamı: kurum, ihtiyaç ve föy uçları `X-Admin-Key` **ve** `X-Organization-Id`
+ister; yol veya kayıt başka kuruma aitse **404** döner (varlık sızdırılmaz). Admin
+anahtarı tektir ve globaldir; `X-Organization-Id` tenant kimliği değil, okuma kapsamı
+tutarlılık denetimidir.
+
+```bash
+export ADMIN_API_KEY="<admin-anahtari>"
+export ORG_ID="<organizasyon-uuid>"
+export NEED_ID="<ihtiyac-uuid>"
+curl -fsS "http://localhost:8000/api/v1/needs/public?limit=5"
+curl -fsS -H "X-Admin-Key: $ADMIN_API_KEY" -H "X-Organization-Id: $ORG_ID" \
+  "http://localhost:8000/api/v1/needs/$NEED_ID"
+```
 
 Hata sözleşmesi: hedef `{"error_code", "message", "details"}`; v0.1'de HTTPException yolu `detail` altında sarılır — bkz spec §8.
 Demo: `GET /public?include_demo=false` default. `is_demo=true` → UI'da DEMO DATA.
@@ -144,6 +157,7 @@ Demo: `GET /public?include_demo=false` default. `is_demo=true` → UI'da DEMO DA
 - Security headers: HSTS, X-Frame-Options DENY, CSP (API'de `default-src 'none'`; `/docs` için Swagger CDN istisnası), X-Content-Type-Options
 - Rate limit: 60/dk IP, 429 + Retry-After
 - Admin key prod guard, CORS prod `*` yasak
+- Okuma kapsamı: `X-Admin-Key` + `X-Organization-Id`; kurum dışı kayıt 404
 
 ## MVP (Fichr'den uyarlandı) — en küçük çalışır ürün
 

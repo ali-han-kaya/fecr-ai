@@ -76,6 +76,7 @@ async def test_public_needs_more_paths():
 @pytest.mark.asyncio
 async def test_dossier_more_cases():
     from app.routers.dossier import get_dossier
+    from app.services.auth import OrgScope
     from unittest.mock import AsyncMock, MagicMock
     from uuid import uuid4
     from datetime import datetime, timezone
@@ -114,13 +115,13 @@ async def test_dossier_more_cases():
     mock_result = MagicMock()
     mock_result.scalars.return_value.all.return_value = []
     db.execute = AsyncMock(return_value=mock_result)
-    result = await get_dossier(need.id, db)
+    result = await get_dossier(need.id, db, OrgScope(need.organization_id))
     assert "markdown" in result
     # test with quantity None
     need.quantity = None
     need.unit = None
     need.cost_estimate = None
-    result2 = await get_dossier(need.id, db)
+    result2 = await get_dossier(need.id, db, OrgScope(need.organization_id))
     assert result2 is not None
 
 def test_services_verification():

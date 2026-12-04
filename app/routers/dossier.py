@@ -26,6 +26,7 @@ from ..models.organization import Organization, SourceSnapshot
 from ..models.verification import VerificationCheck, HumanReview
 from ..models.impact import ImpactEvent
 from ..utils.errors import error_response, ErrorCode
+from ..services.auth import OrgScope, get_org_scope
 
 router = APIRouter(prefix="/api/v1/needs", tags=["dossier"])
 
@@ -62,9 +63,14 @@ def _bullet_lines(stored: str) -> list[str]:
 
 @router.get("/{need_id}/dossier")
 @router.get("/{need_id}/export")
-async def get_dossier(need_id: UUID, db: AsyncSession = Depends(get_db)):
+async def get_dossier(
+    need_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    scope: OrgScope = Depends(get_org_scope),
+):
+    """Föy/export. Admin anahtarı + X-Organization-Id kapsamı zorunlu."""
     need = await db.get(Need, need_id)
-    if need is None:
+    if need is None or need.organization_id != scope.organization_id:
         raise error_response(404, ErrorCode.NEED_NOT_FOUND, f"Need {need_id} not found")
 
     org = await db.get(Organization, need.organization_id)

@@ -1,4 +1,4 @@
-"""Need router'ı — D1 (no auth on POST), D4 (PII guard; hedef 422, v0.1'de 500), D8 (idempotency), Invariant 1 (PII), 7 (source URL), 8 (idempotency)."""
+"""Need router'ı — D1 (POST anonim; okuma admin + kurum kapsamı), D4 (PII guard; hedef 422, v0.1'de 500), D8 (idempotency), Invariant 1 (PII), 7 (source URL), 8 (idempotency)."""
 from uuid import UUID
 from fastapi import APIRouter, Depends, Header
 from fastapi.responses import JSONResponse
@@ -14,6 +14,7 @@ from ..utils.pii import contains_pii
 from ..utils.idempotency import get_cached_response, store_response, is_valid_key
 from ..utils.errors import error_response, ErrorCode
 from ..services.audit import log_audit
+from ..services.auth import OrgScope, get_org_scope
 from ..services.verification import ensure_checks_exist
 
 
@@ -94,9 +95,14 @@ async def create_need(
     return response
 
 
-@router.get("/{need_id}", response_model=NeedOut)
-async def get_need(need_id: UUID, db: AsyncSession = Depends(get_db)):
+@router.get("/{need_id:uuid}", response_model=NeedOut)
+async def get_need(
+    need_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    scope: OrgScope = Depends(get_org_scope),
+):
+    """İhtiyaç detayı. Admin anahtarı + X-Organization-Id kapsamı zorunlu."""
     need = await db.get(Need, need_id)
-    if need is None:
+    if need is None or need.organization_id != scope.organization_id:
         raise error_response(404, ErrorCode.NEED_NOT_FOUND, f"Need {need_id} not found")
     return need

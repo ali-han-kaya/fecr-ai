@@ -62,6 +62,7 @@ async def test_dossier_helper_slugify():
 @pytest.mark.asyncio
 async def test_dossier_endpoint_mocked():
     from app.routers.dossier import get_dossier
+    from app.services.auth import OrgScope
     need = make_need()
     org = make_org()
     snap = make_snapshot()
@@ -82,7 +83,7 @@ async def test_dossier_endpoint_mocked():
     mock_result = MagicMock()
     mock_result.scalars.return_value.all.return_value = []
     db.execute = AsyncMock(return_value=mock_result)
-    result = await get_dossier(need.id, db)
+    result = await get_dossier(need.id, db, OrgScope(need.organization_id))
     assert "markdown" in result
     assert "filename" in result
     assert "Test ihtiyaci" in result["markdown"]

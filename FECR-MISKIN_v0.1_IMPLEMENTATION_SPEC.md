@@ -21,8 +21,8 @@ deterministik biçimde kanıtlamak. Hiçbir adım olasılıksal değildir; "AI d
 denen şey, 5 deterministik kontrolün insan tarafından işaretlenmesidir.
 
 **Kapsam içi:** kurum kaydı, ihtiyaç kaydı, kaynak snapshot'ı (hibrit), 5 doğrulama
-kontrolü, insan incelemesi, public doğrulanmış kart listesi (uç v0.1'de 422 —
-§14.2), etki kaydı, audit log, föy/export.
+kontrolü, insan incelemesi, public doğrulanmış kart listesi, etki kaydı, audit log,
+föy/export.
 
 **Kapsam dışı (v0.1):** son kullanıcı hesapları, ödeme, eşleştirme motoru, AI çıkarımı,
 çok dilli arayüz, GDPR silme/ihraç uçları (bkz. §14.1).
@@ -31,8 +31,8 @@ kontrolü, insan incelemesi, public doğrulanmış kart listesi (uç v0.1'de 422
 
 | Aktör | Kimlik | Yetki |
 |---|---|---|
-| Anonim | — | `POST /api/v1/needs`, föy; public kart listesi v0.1'de 422 (§14.2) |
-| Admin | `X-Admin-Key` = `ADMIN_API_KEY` | kurum, snapshot, reviewer, impact, audit |
+| Anonim | — | `POST /api/v1/needs`; public kart listesi |
+| Admin | `X-Admin-Key` = `ADMIN_API_KEY` (+ okumada `X-Organization-Id`) | kurum, snapshot, reviewer, impact, audit; kurum/need/föy okuma |
 | Reviewer | `X-Reviewer-Id` = aktif reviewer UUID | inceleme + kontrol güncelleme |
 | Sistem | — | snapshot fetch, türetilmiş durum geçişleri |
 
@@ -66,13 +66,13 @@ davranış sözleşmesini tanımlar.
 
 | # | Invariant | Uygulama | İhlalde/sonuçta gözlenen |
 |---|---|---|---|
-| 1 | PII minimization | `app/utils/pii.py`; `app/schemas/need.py:31-43`; savunma dalı `app/routers/needs.py:48-51` | **500** (`ValueError` serileştirme hatası); hedef 422 — bkz §14.2 |
+| 1 | PII minimization | `app/utils/pii.py`; `app/schemas/need.py:31-43`; savunma dalı `app/routers/needs.py:49-52` | **500** (`ValueError` serileştirme hatası); hedef 422 — bkz §14.2 |
 | 2 | Provenance | `source_url` zorunlu; SHA-256 `content_hash`; `fetch_status` (`app/utils/source.py:24-84`) | `auto_failed` + URL hash'ine düşüş |
 | 3 | Deterministik durum makinesi | `VALID_TRANSITIONS` + `can_transition`; tazelik dalı istisna (`app/services/state_machine.py:20-36`, `app/routers/reviews.py:27-39`) | `409 INVALID_STATE_TRANSITION`; tazelik dalı `409 NEED_EXPIRED` |
 | 4 | Doğrulama bütünlüğü | `ensure_checks_exist` 5 tipi oluşturur; `all_checks_passed` en az 5 kaydın tamamının `passed` olduğunu denetler (`app/services/verification.py:16-34`) | `400 CHECKS_NOT_PASSED` |
 | 5 | Tazelik | `is_fresh`, 7 gün; inceleme anında (`app/services/state_machine.py:39-46`, `app/routers/reviews.py:27-39`) | `409 NEED_EXPIRED` |
 | 6 | İnsan kapısı | `VERIFIED` yalnız `review_need` + `decision=approved` içinde yazılır (`app/routers/reviews.py:99-115`) | `409 NOT_IN_REVIEWABLE_STATE` |
-| 7 | Kaynak URL zorunlu | `HttpUrl` şeması; savunma dalı `app/routers/needs.py:44-46` | şema `422`; `400 SOURCE_URL_REQUIRED` dalı pratikte ulaşılamaz |
+| 7 | Kaynak URL zorunlu | `HttpUrl` şeması; savunma dalı `app/routers/needs.py:45-47` | şema `422`; `400 SOURCE_URL_REQUIRED` dalı pratikte ulaşılamaz |
 | 8 | Idempotency | 16–255 karakter; 24 saat cache (`app/utils/idempotency.py`) | `400 IDEMPOTENCY_KEY_INVALID` |
 | 9 | Demo izolasyonu | public sorgu varsayılan `is_demo=false` (`app/routers/public.py:34-40`) | demo kartları varsayılan görünmez |
 | 10 | Etki kanıtı | yalnız `VERIFIED` ihtiyaç + aynı ihtiyaca ait `HumanReview` (`app/routers/impact.py:40-51`) | `400 NEED_NOT_VERIFIED`, `400 SOURCE_VERIFICATION_ID_INVALID` |
@@ -112,9 +112,9 @@ Beş kontrol tipi (`app/models/enums.py`): `organization`, `source`, `need`, `am
 2. Reviewer kontrolleri işaretler: `POST /api/v1/needs/{id}/checks/{type}/{status}`.
 3. Reviewer karar verir: `POST /api/v1/needs/{id}/review` (`approved`, `rejected`, `modified`).
 4. `approved` + tüm kontroller `passed` → `VERIFIED`.
-5. Föy/export her aşamada açıktır (yalnız ihtiyaç yoksa 404); impact yalnız `VERIFIED`
-   ihtiyaç + aynı ihtiyaca ait `HumanReview` ile yazılır. Public liste ucu v0.1'de 422
-   döner (§14.2).
+5. Föy/export her aşamada admin anahtarı + kurum kapsamıyla açıktır (ihtiyaç yoksa veya
+   başka kuruma aitse 404); impact yalnız `VERIFIED` ihtiyaç + aynı ihtiyaca ait
+   `HumanReview` ile yazılır. Public liste ucu canlıdır.
 
 ## 7. API sözleşmesi
 
@@ -123,15 +123,15 @@ Beş kontrol tipi (`app/models/enums.py`): `organization`, `source`, `need`, `am
 | `GET` | `/` | — | sürüm ve uç envanteri |
 | `POST` | `/api/v1/organizations` | admin | kurum oluştur (partner daima `false`) |
 | `PATCH` | `/api/v1/organizations/{id}/partner-status` | admin | partner durumu + doc URL |
-| `GET` | `/api/v1/organizations/{id}` | — (v0.1'de kimlik yok — §14.2) | kurum detayı |
+| `GET` | `/api/v1/organizations/{id}` | admin + kurum kapsamı | kurum detayı |
 | `POST` | `/api/v1/snapshots` | admin | hibrit snapshot (auto/manual) |
 | `POST` | `/api/v1/needs` | — | ihtiyaç oluştur; opsiyonel `Idempotency-Key` |
-| `GET` | `/api/v1/needs/{id}` | — (v0.1'de kimlik yok — §14.2) | ihtiyaç detayı |
+| `GET` | `/api/v1/needs/{id}` | admin + kurum kapsamı | ihtiyaç detayı |
 | `POST` | `/api/v1/needs/{id}/review` | reviewer | insan kararı |
 | `POST` | `/api/v1/needs/{id}/checks/{type}/{status}` | reviewer | kontrol güncelle |
-| `GET` | `/api/v1/needs/public` | — | doğrulanmış kartlar (v0.1'de 422 — §14.2) |
-| `GET` | `/api/v1/needs/{id}/dossier` | — (v0.1'de kimlik yok — §14.2) | Türkçe markdown föy |
-| `GET` | `/api/v1/needs/{id}/export` | — (v0.1'de kimlik yok — §14.2) | föy aliasesi |
+| `GET` | `/api/v1/needs/public` | — | doğrulanmış kartlar |
+| `GET` | `/api/v1/needs/{id}/dossier` | admin + kurum kapsamı | Türkçe markdown föy |
+| `GET` | `/api/v1/needs/{id}/export` | admin + kurum kapsamı | föy aliasesi |
 | `POST` | `/api/v1/impact-events` | admin | etki kaydı |
 | `GET` | `/api/v1/audit-logs/{entity_type}/{entity_id}` | admin | audit geçmişi |
 | `POST` | `/api/v1/reviewers` | admin | reviewer oluştur |
@@ -169,7 +169,7 @@ Beş kontrol tipi (`app/models/enums.py`): `organization`, `source`, `need`, `am
 
 Public uçta sayfalama imleç tabanlıdır: `limit` varsayılan 20, üst sınır 100; imleç
 `created_at|id` çiftinin URL-safe base64'üdür (padding atılır). Sözleşme budur; uç
-v0.1'de rota gölgelemesi nedeniyle 422 döner (§14.2).
+canlıdır.
 
 ### 7.2 Yanıt gövdeleri
 
@@ -201,8 +201,9 @@ v0.1 gerçeği: `error_response()` bir `HTTPException` döndürür; FastAPI bunu
 düz zarf döndürür. Tek zarf v0.2 hedefidir; istemciler iki biçimi de karşılamalıdır.
 
 Kimlik başlıkları `Header(...)` ile zorunlu tanımlandığı için **eksik** başlık 422
-üretir; 401/403 yalnız başlık mevcut ama boş/geçersizken oluşur. Bu, `app/services/auth.py`
-docstring'inde yazan "eksikse 401" ifadesiyle çelişir.
+üretir; 401/403 yalnız başlık mevcut ama boş/geçersizken oluşur. Okuma uçlarında eksik
+veya UUID olmayan `X-Organization-Id` de 422 üretir. `/{need_id:uuid}` dönüştürücüsü
+geçersiz UUID'yi route'a sokmaz; yanıt Starlette'in çıplak 404'üdür (`{"detail": "Not Found"}`).
 
 Başlıca kodlar (tam liste `app/utils/errors.py`):
 
@@ -210,7 +211,7 @@ Başlıca kodlar (tam liste `app/utils/errors.py`):
 |---|---|---|
 | `PII_DETECTED` | 422 hedef | v0.1'de 500 — §14.2 |
 | `SOURCE_URL_REQUIRED` | 400 | savunma dalı; şema zaten 422 verir |
-| `ORG_NOT_FOUND` / `NEED_NOT_FOUND` | 404 | kayıt yok |
+| `ORG_NOT_FOUND` / `NEED_NOT_FOUND` | 404 | kayıt yok (kurum kapsamı dışı dahil) |
 | `INVALID_STATE_TRANSITION` | 409 | geçiş tabloda yok |
 | `NOT_IN_REVIEWABLE_STATE` | 409 | kayıt `IN_REVIEW` değil |
 | `CHECKS_NOT_PASSED` | 400 | 5 kontrolün tamamı geçmedi |
@@ -269,7 +270,9 @@ v0.1'de okunup davranışı **değiştirmeyen** değişkenler: `API_KEY`,
 ## 12. Güvenlik modeli
 
 - **Kimlik:** admin ve reviewer kimlikleri yalnız header ile taşınır; oturum veya imza
-  yoktur.
+  yoktur. `GET` kurum/need/föy uçları `X-Admin-Key` + `X-Organization-Id` ister; yol veya
+  kayıt başka kuruma aitse 404 döner. Admin anahtarı global tek sırdır;
+  `X-Organization-Id` tenant kimliği değil, okuma kapsamı tutarlılık denetimidir.
 - **Rate limit:** 60/dk/IP (`/health` ve `/` hariç) + inceleme, kontrol ve impact
   uçlarında 8/dk. Limit süreç-içidir; çoklu worker'da paylaşılmaz.
 - **Başlıklar:** HSTS, `X-Frame-Options: DENY`, API uçlarında `CSP: default-src 'none'; frame-ancestors 'none'`,
@@ -307,11 +310,6 @@ amaçlıdır.
   `exc.errors()` içindeki `ValueError` nesnesini JSON'a yazamaz
   (`TypeError: Object of type ValueError is not JSON serializable`) ve istek 500 olur.
   Router'daki `PII_DETECTED` dalı bu nedenle ulaşılamaz. Hedef 422.
-- **`GET /api/v1/needs/public` 422 döner.** `/{need_id}` route'u daha önce kayıtlı
-  olduğu için `/public` yolunu gölgeler.
-- **Okuma uçlarında kimlik doğrulama yoktur.** `GET /api/v1/organizations/{id}`,
-  `GET /api/v1/needs/{id}`, `GET /api/v1/needs/{id}/dossier|export` UUID bilen herkese
-açıktır.
 - **`source_snapshot_id` doğrulanmaz.** İstemci var olmayan bir UUID gönderirse FK
   ihlali 500 üretir; `SourceSnapshot` tablosunda `organization_id` yoktur.
 - **`source_type` serbest `str`'dir.** Geçersiz değer 500 üretir; ayrıcalıklı değerler
@@ -322,8 +320,9 @@ açıktır.
   döner.
 - **PII yalnız `requester_ref`'te denetlenir.** `title` ve `description` serbest
   metindir; ihtiyaç detayında ve föyde döner.
-- **Test kapsamı kısmi.** Sağlık/metrik uçlarında `TestClient` testleri vardır; domain
-  uçları (needs, reviews, org, impact) için HTTP sözleşme testi ve DB fixture yoktur.
+- **Test kapsamı kısmi.** HTTP sözleşme testleri sağlık/metrik uçları ile okuma
+  auth/kapsam yollarını kapsar; gerçek DB fixture'ı ve yazma uçlarının (reviews, impact)
+  HTTP testleri yoktur.
 - **Rate limit süreç-içidir.** Çoklu worker'da paylaşılmaz; `X-Forwarded-For` koşulsuz
   güvenilir.
 - **`/health` yanlış yeşil verir.** DB yokken 200 `degraded` döner; Dockerfile ve

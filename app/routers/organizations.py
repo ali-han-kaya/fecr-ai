@@ -14,7 +14,7 @@ from ..schemas.organization import (
 )
 from ..utils.source import create_snapshot
 from ..utils.errors import error_response, ErrorCode
-from ..services.auth import get_admin
+from ..services.auth import OrgScope, get_admin, get_org_scope
 from ..services.audit import log_audit
 
 
@@ -99,7 +99,14 @@ async def update_partner_status(
 
 
 @router.get("/{org_id}", response_model=OrganizationOut)
-async def get_organization(org_id: UUID, db: AsyncSession = Depends(get_db)):
+async def get_organization(
+    org_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    scope: OrgScope = Depends(get_org_scope),
+):
+    """Kurum detayı. Admin anahtarı + X-Organization-Id kapsamı zorunlu."""
+    if org_id != scope.organization_id:
+        raise error_response(404, ErrorCode.ORG_NOT_FOUND, f"Organization {org_id} not found")
     result = await db.execute(select(Organization).where(Organization.id == org_id))
     org = result.scalars().first()
     if org is None:
