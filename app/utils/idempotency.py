@@ -1,16 +1,15 @@
 """D8: Idempotency-Key handling.
 
-Aynı (key, endpoint) 24 saat içinde tekrar gelirse orijinal response döner.
+Aynı (key, endpoint) varsayılan 24 saat (`IDEMPOTENCY_TTL_HOURS`) içinde tekrar gelirse
+orijinal response döner.
 v0.1'de TTL kontrolü sorgu anında yapılır; v0.2'de cron ile cleanup.
 """
 from datetime import datetime, timezone, timedelta
 from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete
+from ..config import IDEMPOTENCY_TTL_HOURS
 from ..models.idempotency import IdempotencyKey
-
-
-IDEMPOTENCY_TTL_HOURS = 24
 
 
 async def get_cached_response(

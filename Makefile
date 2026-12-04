@@ -11,9 +11,8 @@ build:
 	docker build --target runtime -t fecr:local .
 
 up:
-	docker compose up -d --build
-	# wait 5s then health
-	sleep 5 && curl -f http://localhost:8000/health || (docker compose logs api && exit 1)
+	# --wait: healthcheck /ready geçene kadar bekle (Compose v2.20+)
+	docker compose up -d --build --wait
 
 down:
 	docker compose down -v
@@ -22,6 +21,7 @@ logs:
 	docker compose logs -f api
 
 health:
+	curl -s http://localhost:8000/ready | python -m json.tool
 	curl -s http://localhost:8000/health | python -m json.tool
 	curl -s http://localhost:8000/health/live | python -m json.tool
 	curl -s http://localhost:8000/metrics | head -n 20

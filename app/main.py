@@ -15,6 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from .config import CORS_ALLOW_ORIGINS, ENV, IS_PROD, LOG_LEVEL
+from .db import check_schema
 from .routers import organizations, needs, reviews, public, impact, snapshots, reviewers, audit, dossier
 from .routers.health import router as health_router, mark_startup_complete
 from .schemas.common import ErrorResponse
@@ -42,11 +43,16 @@ async def lifespan(app: FastAPI):
         if ADMIN_API_KEY == "admin-dev-key-change-me":
             logger.error("fatal_default_admin_key")
             raise RuntimeError("ADMIN_API_KEY default not allowed in production")
-    # mark startup complete for /health/startup
-    try:
+    # Startup şema kapısı: DB erişimi + Alembic head + zorunlu tablolar.
+    # Prod fail-closed; dev loglar ve /health/startup 503 kalır.
+    schema_ok, schema_detail = await check_schema()
+    if schema_ok:
+        logger.info("schema_check_ok")
         mark_startup_complete()
-    except Exception:
-        pass
+    else:
+        logger.error("schema_check_failed", detail=schema_detail)
+        if IS_PROD:
+            raise RuntimeError(f"Database schema not ready: {schema_detail}")
     yield
     logger.info("fecr_shutting_down")
     try:

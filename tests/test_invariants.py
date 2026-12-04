@@ -14,6 +14,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 from sqlalchemy import Delete
 
+from app.config import FRESHNESS_DAYS, IDEMPOTENCY_TTL_HOURS
 from app.models.enums import CheckStatus, CheckType, Decision, NeedStatus
 from app.models.verification import HumanReview
 from app.schemas.need import ImpactEventCreate, NeedCreate, ReviewCreate
@@ -138,14 +139,14 @@ async def test_invariant_04_verification_integrity():
 @pytest.mark.asyncio
 async def test_invariant_05_freshness():
     now = datetime(2026, 8, 30, 12, 0, tzinfo=timezone.utc)
-    assert is_fresh(now - timedelta(days=7), now) is True
-    assert is_fresh(now - timedelta(days=7, seconds=1), now) is False
+    assert is_fresh(now - timedelta(days=FRESHNESS_DAYS), now) is True
+    assert is_fresh(now - timedelta(days=FRESHNESS_DAYS, seconds=1), now) is False
 
     from app.routers.reviews import review_need
 
     reviewer, need, db = _review_fixture([])
     need.status = NeedStatus.SUBMITTED
-    need.created_at = datetime.now(timezone.utc) - timedelta(days=8)
+    need.created_at = datetime.now(timezone.utc) - timedelta(days=FRESHNESS_DAYS + 1)
     audit = AsyncMock()
     with patch("app.routers.reviews.check_rate_limit", return_value=(True, 0)), patch(
         "app.routers.reviews.log_audit", new=audit
@@ -164,7 +165,35 @@ async def test_invariant_05_freshness():
     assert db.commit.await_count == 1
     audit.assert_awaited_once()
     assert audit.await_args.args[3] == "expired"
-    assert audit.await_args.args[5]["reason"] == "freshness > 7 days"
+    assert audit.await_args.args[5]["reason"] == f"freshness > {FRESHNESS_DAYS} days"
+
+
+@pytest.mark.asyncio
+async def test_freshness_override_drives_audit_and_error(monkeypatch):
+    from app.routers import reviews as reviews_router
+    from app.services import state_machine as state_machine_module
+
+    monkeypatch.setattr(reviews_router, "FRESHNESS_DAYS", 2)
+    monkeypatch.setattr(state_machine_module, "FRESHNESS_DAYS", 2)
+
+    reviewer, need, db = _review_fixture([])
+    need.status = NeedStatus.SUBMITTED
+    need.created_at = datetime.now(timezone.utc) - timedelta(days=3)
+    audit = AsyncMock()
+    with patch("app.routers.reviews.check_rate_limit", return_value=(True, 0)), patch(
+        "app.routers.reviews.log_audit", new=audit
+    ):
+        with pytest.raises(HTTPException) as expired:
+            await reviews_router.review_need(
+                need.id,
+                ReviewCreate(decision="approved", comment="Kontrol tamam"),
+                MagicMock(),
+                db=db,
+                reviewer=reviewer,
+            )
+    assert expired.value.status_code == 409
+    assert audit.await_args.args[5]["reason"] == "freshness > 2 days"
+    assert "2 days" in expired.value.detail["message"]
 
 
 def _review_fixture(checks):
@@ -263,7 +292,8 @@ async def test_invariant_08_idempotency():
     await store_response(db, "a" * 16, "POST /api/v1/needs", {"id": "x"}, 201)
     after = datetime.now(timezone.utc)
     record = db.add.call_args.args[0]
-    assert timedelta(hours=23, minutes=59) < record.expires_at - after <= timedelta(hours=24)
+    ttl = timedelta(hours=IDEMPOTENCY_TTL_HOURS)
+    assert ttl - timedelta(minutes=1) < record.expires_at - after <= ttl
 
     cached = MagicMock()
     cached.response_json = {"id": "x"}

@@ -22,7 +22,7 @@ COPY --chown=appuser:appuser . .
 RUN mkdir -p /app/tmp && chown appuser:appuser /app/tmp
 USER 10001 # appuser uid 10001
 EXPOSE 8000
-# healthcheck uses python stdlib (no curl in slim? curl exists but python is distroless-safe)
+# readiness (DB) — /health DB yokken 200 döner, healthcheck için /ready kullanılır
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD ["python", "-c", "import urllib.request, sys; urllib.request.urlopen('http://localhost:8000/health', timeout=4).read(); sys.exit(0)"]
+    CMD ["python", "-c", "import urllib.request, sys; urllib.request.urlopen('http://localhost:8000/ready', timeout=4).read(); sys.exit(0)"]
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

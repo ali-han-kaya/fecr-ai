@@ -9,11 +9,9 @@ D5'teki scheduler'lı transition'lar (SUBMITTED -> EXPIRED, VERIFIED -> EXPIRED)
 spec'te dormant — v0.1'de yalnızca review-anı freshness aktif.
 """
 from datetime import datetime, timezone, timedelta
+from ..config import FRESHNESS_DAYS
 from ..models.enums import NeedStatus
 
-
-# D5: 7 gün — review anında freshness kontrolü
-FRESHNESS_DAYS = 7
 
 # Geçerli transition'lar — invariant 3
 # VERIFIED doğrudan yazılamaz, sadece IN_REVIEW + tüm checks passed sonrası türetilir

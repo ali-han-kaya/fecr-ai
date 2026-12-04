@@ -1,6 +1,7 @@
 """D8: Idempotency-Key cache.
 
-Aynı (key, endpoint) çifti için 24 saat içinde aynı response döner.
+Aynı (key, endpoint) çifti için varsayılan 24 saat (`IDEMPOTENCY_TTL_HOURS`) içinde aynı
+response döner.
 TTL süresi geçmiş kayıtlar arka planda temizlenir (v0.2'de cron; v0.1'de
 sorgu anında kontrol).
 """

@@ -80,8 +80,9 @@ def _is_rate_limited(ip: str) -> bool:
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        # Health ve public GET hariç — ama ultra'da hepsine uygula, opsiyonel exclude
-        if request.url.path in ("/health", "/"):
+        # Probe uçları limit dışı: healthcheck'ler 60/dk bütçesini tüketmemeli.
+        path = request.url.path
+        if path in ("/health", "/ready", "/") or path.startswith("/health/"):
             return await call_next(request)
         client_ip = request.client.host if request.client else "unknown"
         # X-Forwarded-For varsa ilk IP

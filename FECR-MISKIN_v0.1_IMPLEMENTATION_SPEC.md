@@ -3,13 +3,13 @@
 **Sürüm:** `0.1.0-ultra`
 **Durum:** Kanonik uygulama spec'i — `README.md` bu dosyaya işaret eder.
 **Kapsam:** Berlin pilotu · deterministik güven katmanı · AI yok.
-**Son güncelleme:** 2026-12-03
+**Son güncelleme:** 2026-12-04
 
 > İlke: AI iyiliğin sahibi değil; iyiliğin önündeki sürtünmeyi azaltan emanetçi bir araçtır.
 
 Bu belge **kodda enforce edilen sözleşmeyi** tanımlar. Invariant'lar normatiftir: kod ile
 belge çelişirse invariant kazanır ve kod düzeltilir. Uygulama noktaları dosya/satır olarak
-verilmiştir. Numaralandırma bu belgeyle kanonikleşir; `app/routers/reviews.py:100` gibi
+verilmiştir. Numaralandırma bu belgeyle kanonikleşir; `app/routers/reviews.py:101` gibi
 eski yorumlar aynı kuralı farklı numarayla anabilir.
 
 ---
@@ -38,7 +38,7 @@ föy/export.
 
 Admin anahtarı tek ve paylaşımlı bir sırdır. `ENV=production` iken varsayılan
 `admin-dev-key-change-me` değeriyle uygulama **açılmaz** (`RuntimeError`,
-`app/main.py:40-44`).
+`app/main.py:41-45`).
 
 ## 3. Veri modeli
 
@@ -54,7 +54,7 @@ Admin anahtarı tek ve paylaşımlı bir sırdır. `ENV=production` iken varsay�
 | `audit_logs` | yalnızca eklenen olay kaydı (v0.1'de zincir yok) |
 | `impact_events` | doğrulanmış ihtiyaca bağlı etki kaydı |
 | `reviewers` | reviewer allow-list |
-| `idempotency_keys` | 24 saatlik yanıt cache'i |
+| `idempotency_keys` | varsayılan 24 saatlik yanıt cache'i (`IDEMPOTENCY_TTL_HOURS`) |
 
 ENUM'lar: `need_status`, `check_type`, `check_status`, `decision_type`, `action_type`,
 `source_type`.
@@ -67,13 +67,13 @@ davranış sözleşmesini tanımlar.
 | # | Invariant | Uygulama | İhlalde/sonuçta gözlenen |
 |---|---|---|---|
 | 1 | PII minimization | `app/utils/pii.py`; `app/schemas/need.py:31-43`; savunma dalı `app/routers/needs.py:49-52` | **500** (`ValueError` serileştirme hatası); hedef 422 — bkz §14.2 |
-| 2 | Provenance | `source_url` zorunlu; SHA-256 `content_hash`; `fetch_status` (`app/utils/source.py:24-84`) | `auto_failed` + URL hash'ine düşüş |
-| 3 | Deterministik durum makinesi | `VALID_TRANSITIONS` + `can_transition`; tazelik dalı istisna (`app/services/state_machine.py:20-36`, `app/routers/reviews.py:27-39`) | `409 INVALID_STATE_TRANSITION`; tazelik dalı `409 NEED_EXPIRED` |
+| 2 | Provenance | `source_url` zorunlu; SHA-256 `content_hash`; `fetch_status` (`app/utils/source.py:21-81`) | `auto_failed` + URL hash'ine düşüş |
+| 3 | Deterministik durum makinesi | `VALID_TRANSITIONS` + `can_transition`; tazelik dalı istisna (`app/services/state_machine.py:18-34`, `app/routers/reviews.py:28-40`) | `409 INVALID_STATE_TRANSITION`; tazelik dalı `409 NEED_EXPIRED` |
 | 4 | Doğrulama bütünlüğü | `ensure_checks_exist` 5 tipi oluşturur; `all_checks_passed` en az 5 kaydın tamamının `passed` olduğunu denetler (`app/services/verification.py:16-34`) | `400 CHECKS_NOT_PASSED` |
-| 5 | Tazelik | `is_fresh`, 7 gün; inceleme anında (`app/services/state_machine.py:39-46`, `app/routers/reviews.py:27-39`) | `409 NEED_EXPIRED` |
-| 6 | İnsan kapısı | `VERIFIED` yalnız `review_need` + `decision=approved` içinde yazılır (`app/routers/reviews.py:99-115`) | `409 NOT_IN_REVIEWABLE_STATE` |
+| 5 | Tazelik | `is_fresh`, varsayılan 7 gün (`FRESHNESS_DAYS`); inceleme anında (`app/services/state_machine.py:37-43`, `app/routers/reviews.py:28-40`) | `409 NEED_EXPIRED` |
+| 6 | İnsan kapısı | `VERIFIED` yalnız `review_need` + `decision=approved` içinde yazılır (`app/routers/reviews.py:100-116`) | `409 NOT_IN_REVIEWABLE_STATE` |
 | 7 | Kaynak URL zorunlu | `HttpUrl` şeması; savunma dalı `app/routers/needs.py:45-47` | şema `422`; `400 SOURCE_URL_REQUIRED` dalı pratikte ulaşılamaz |
-| 8 | Idempotency | 16–255 karakter; 24 saat cache (`app/utils/idempotency.py`) | `400 IDEMPOTENCY_KEY_INVALID` |
+| 8 | Idempotency | 16–255 karakter; varsayılan 24 saat cache (`IDEMPOTENCY_TTL_HOURS`, `app/utils/idempotency.py`) | `400 IDEMPOTENCY_KEY_INVALID` |
 | 9 | Demo izolasyonu | public sorgu varsayılan `is_demo=false` (`app/routers/public.py:34-40`) | demo kartları varsayılan görünmez |
 | 10 | Etki kanıtı | yalnız `VERIFIED` ihtiyaç + aynı ihtiyaca ait `HumanReview` (`app/routers/impact.py:40-51`) | `400 NEED_NOT_VERIFIED`, `400 SOURCE_VERIFICATION_ID_INVALID` |
 | 11 | Partner guard | `POST`'ta `is_partner` daima `false`; `PATCH`'te `is_partner=true` için doc zorunlu (`app/routers/organizations.py:30-37,73-78`) | `422 PARTNERSHIP_DOC_REQUIRED` |
@@ -101,7 +101,7 @@ zorunlu olduğu için eksik değer router'a ulaşmadan 422 üretir.
 - `modified` kararı durumu değiştirmez; kayıt `IN_REVIEW` durumunda kalır.
 - Tazelik ihlali, inceleme anında `EXPIRED`'a geçiş üretir (`409 NEED_EXPIRED`).
 - Tazelik dalı `can_transition` denetlemez; `IN_REVIEW`, `REJECTED` ve `ARCHIVED`
-  dahil her durumdan `EXPIRED` yazabilir (`app/routers/reviews.py:27-39`).
+  dahil her durumdan `EXPIRED` yazabilir (`app/routers/reviews.py:28-40`).
 
 ## 6. Doğrulama akışı ve kontroller
 
@@ -215,7 +215,7 @@ Başlıca kodlar (tam liste `app/utils/errors.py`):
 | `INVALID_STATE_TRANSITION` | 409 | geçiş tabloda yok |
 | `NOT_IN_REVIEWABLE_STATE` | 409 | kayıt `IN_REVIEW` değil |
 | `CHECKS_NOT_PASSED` | 400 | 5 kontrolün tamamı geçmedi |
-| `NEED_EXPIRED` | 409 | 7 günü aşmış |
+| `NEED_EXPIRED` | 409 | varsayılan 7 günü (`FRESHNESS_DAYS`) aşmış |
 | `IDEMPOTENCY_KEY_INVALID` | 400 | anahtar biçimi hatalı |
 | `PARTNERSHIP_DOC_REQUIRED` | 422 | `is_partner=true` için doc yok |
 | `SOURCE_VERIFICATION_ID_INVALID` | 400 | impact referansı bu ihtiyaca ait değil |
@@ -231,14 +231,15 @@ Başlıca kodlar (tam liste `app/utils/errors.py`):
 
 - Başlık: `Idempotency-Key`, opsiyonel; yalnız `POST /api/v1/needs` okur.
 - Biçim: 16–255 karakter; alfanümerik (`str.isalnum()`, Unicode dahil) veya `-`/`_`.
-- Davranış: aynı anahtar 24 saat içinde tekrar gelirse orijinal yanıt gövdesi ve durum
-  kodu döner; yeni kayıt oluşmaz.
+- Davranış: aynı anahtar varsayılan 24 saat (`IDEMPOTENCY_TTL_HOURS`) içinde tekrar gelirse
+  orijinal yanıt gövdesi ve durum kodu döner; yeni kayıt oluşmaz.
 - Kapsam: sorgu `(key, endpoint)` üzerinden yapılır; v0.1'de bu başlığı okuyan tek uç
   `POST /api/v1/needs` olduğu için etkide globaldir. PK yalnız `key` alanıdır. Bkz. §14.2.
 
 ## 10. Snapshot ve provenance modeli
 
-- **Auto:** `httpx`, 10 sn timeout, `follow_redirects=True`, içerik 5 MB'ta kesilir,
+- **Auto:** `httpx`, varsayılan 10 sn timeout (`SNAPSHOT_FETCH_TIMEOUT`),
+  `follow_redirects=True`, içerik `SNAPSHOT_MAX_BYTES` (varsayılan 5 MB) ile kesilir,
   SHA-256 hesaplanır.
 - **Manual:** admin `POST /api/v1/snapshots` ile `raw_content` sağlar; hash yine
   hesaplanır.
@@ -257,15 +258,16 @@ Etkili değişkenler:
 | `DATABASE_URL` | `postgresql+asyncpg://fecr:fecr@localhost:5432/fecr` | DB bağlantısı |
 | `ADMIN_API_KEY` | `admin-dev-key-change-me` | admin kimliği |
 | `CORS_ALLOW_ORIGINS` | dev `*`, prod placeholder | CORS |
+| `SNAPSHOT_FETCH_TIMEOUT` / `SNAPSHOT_MAX_BYTES` | 10 / 5242880 | auto-fetch süresi / boyutu |
+| `FRESHNESS_DAYS` | 7 | tazelik eşiği (gün) |
+| `IDEMPOTENCY_TTL_HOURS` | 24 | idempotency TTL (saat) |
 | `DEFAULT_PAGE_LIMIT` / `MAX_PAGE_LIMIT` | 20 / 100 | sayfalama |
 | `RATE_LIMIT_ENABLED` / `RATE_LIMIT_REQUESTS_PER_MINUTE` | `true` / 60 | rate limit |
 | `LOG_LEVEL` | `INFO` | log seviyesi |
 | `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | `fecr` | compose DB |
 
-v0.1'de okunup davranışı **değiştirmeyen** değişkenler: `API_KEY`,
-`SNAPSHOT_FETCH_TIMEOUT`, `SNAPSHOT_MAX_BYTES`, `FRESHNESS_DAYS`,
-`IDEMPOTENCY_TTL_HOURS`. Bunların etkin değerleri kodda sabittir (10 sn, 5 MB, 7 gün,
-24 saat).
+Yukarıdaki değişkenlerin tamamı etkilidir. Kullanılmayan eski `API_KEY` değişkeni
+kaldırılmıştır; kimlik yalnız `ADMIN_API_KEY` ile taşınır.
 
 ## 12. Güvenlik modeli
 
@@ -273,13 +275,14 @@ v0.1'de okunup davranışı **değiştirmeyen** değişkenler: `API_KEY`,
   yoktur. `GET` kurum/need/föy uçları `X-Admin-Key` + `X-Organization-Id` ister; yol veya
   kayıt başka kuruma aitse 404 döner. Admin anahtarı global tek sırdır;
   `X-Organization-Id` tenant kimliği değil, okuma kapsamı tutarlılık denetimidir.
-- **Rate limit:** 60/dk/IP (`/health` ve `/` hariç) + inceleme, kontrol ve impact
+- **Rate limit:** 60/dk/IP (`/health`, `/health/*`, `/ready` ve `/` hariç) + inceleme, kontrol ve impact
   uçlarında 8/dk. Limit süreç-içidir; çoklu worker'da paylaşılmaz.
 - **Başlıklar:** HSTS, `X-Frame-Options: DENY`, API uçlarında `CSP: default-src 'none'; frame-ancestors 'none'`,
   `/docs` (ve `/docs/*`) için Swagger UI CDN'ine izin veren ayrı CSP, `X-Content-Type-Options: nosniff`,
   `Referrer-Policy`, `Permissions-Policy`.
 - **CORS:** geliştirmede `*`; prod'da `*` yasak ve placeholder origin'e düşülür.
-- **Prod guard:** varsayılan admin anahtarıyla açılış engellenir.
+- **Prod guard:** varsayılan admin anahtarıyla açılış engellenir. Açılışta DB şeması da
+  doğrulanır; Alembic head veya zorunlu tablolar eksikse prod'da süreç açılmaz.
 - **Metrik ucu:** `/metrics` v0.1'de kimliksizdir.
 
 ## 13. Gözlemlenebilirlik
@@ -287,12 +290,13 @@ v0.1'de okunup davranışı **değiştirmeyen** değişkenler: `API_KEY`,
 - `/health` — DB ping'i; DB yokken **200** ve `{"status": "degraded"}` döner.
 - `/health/live` — süreç canlılığı; bağımlılık yok.
 - `/health/ready` ve `/ready` — DB erişilebilirliği; DB yoksa **503**.
-- `/health/startup` — bootstrap tamamlandı mı.
+- `/health/startup` — bootstrap tamamlandı mı: DB erişimi + Alembic head + zorunlu tablolar
+  kontrolü başarılıysa **200**, değilse **503**. Prod'da başarısız kontrol açılışı durdurur.
 - `/metrics` — Prometheus sayacı ve istek süresi histogramı; dinamik UUID'ler
   normalize edilir.
 
 Canlılık kontrolü gerekiyorsa `/ready` kullanılmalıdır; `/health` yalnızca bilgi
-amaçlıdır.
+amaçlıdır. Dockerfile ve compose (dev/prod) API healthcheck'leri `/ready` kullanır.
 
 ## 14. Sınırlar ve bilinen hatalar
 
@@ -325,11 +329,8 @@ amaçlıdır.
   HTTP testleri yoktur.
 - **Rate limit süreç-içidir.** Çoklu worker'da paylaşılmaz; `X-Forwarded-For` koşulsuz
   güvenilir.
-- **`/health` yanlış yeşil verir.** DB yokken 200 `degraded` döner; Dockerfile ve
-  compose healthcheck'leri bu ucu kullandığı için konteyner sağlıklı görünür.
 - **`/metrics` kimliksizdir.**
-
-- **Kontrol hata kodu ters.** `app/routers/reviews.py:158-160` geçersiz `status`
+- **Kontrol hata kodu ters.** `app/routers/reviews.py:159-161` geçersiz `status`
   için `INVALID_CHECK_TYPE`, geçersiz `check_type` için `INVALID_CHECK_STATUS`
   döndürür (ters ternary).
 

@@ -1,4 +1,4 @@
-"""Review router'ı — D1 (reviewer auth zorunlu), B1 (uuid4 fallback YOK), B3 (freshness 7 gün).
+"""Review router'ı — D1 (reviewer auth zorunlu), B1 (uuid4 fallback YOK), B3 (freshness FRESHNESS_DAYS).
 
 Tüm review aksiyonları audit_logs'a yazılır.
 State machine: VERIFIED doğrudan yazılamaz, sadece tüm checks passed + human approved sonrası türetilir.
@@ -7,6 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from ..config import FRESHNESS_DAYS
 from ..db import get_db
 from ..models.need import Need
 from ..models.verification import HumanReview, VerificationCheck
@@ -25,14 +26,14 @@ router = APIRouter(prefix="/api/v1/needs", tags=["reviews"])
 
 
 async def _ensure_fresh_or_expire(db: AsyncSession, need: Need, reviewer_id: UUID) -> bool:
-    """B3: created_at > 7 gün ise otomatik EXPIRED. Returns True if expired."""
+    """B3: created_at > FRESHNESS_DAYS gün ise otomatik EXPIRED. Returns True if expired."""
     if not is_fresh(need.created_at):
         prev = need.status
         need.status = NeedStatus.EXPIRED
         await log_audit(db, "need", need.id, "expired", reviewer_id, {
             "previous_status": prev.value,
             "new_status": "EXPIRED",
-            "reason": "freshness > 7 days",
+            "reason": f"freshness > {FRESHNESS_DAYS} days",
         })
         await db.commit()
         return True
@@ -69,7 +70,7 @@ async def review_need(
 
     # B3: Freshness check
     if await _ensure_fresh_or_expire(db, need, reviewer.id):
-        raise error_response(409, ErrorCode.NEED_EXPIRED, "Need expired (created_at > 7 days)")
+        raise error_response(409, ErrorCode.NEED_EXPIRED, f"Need expired (created_at > {FRESHNESS_DAYS} days)")
 
     # SUBMITTED → IN_REVIEW otomatik
     if need.status == NeedStatus.SUBMITTED:

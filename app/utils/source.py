@@ -12,13 +12,10 @@ from datetime import datetime, timezone
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..config import SNAPSHOT_FETCH_TIMEOUT, SNAPSHOT_MAX_BYTES
 from ..models.organization import SourceSnapshot
 
 logger = logging.getLogger(__name__)
-
-# D2: Auto-fetch timeout ve boyut limiti
-FETCH_TIMEOUT_SECONDS = 10
-MAX_CONTENT_BYTES = 5 * 1024 * 1024  # 5 MB
 
 
 def compute_content_hash(content: str) -> str:
@@ -29,11 +26,11 @@ def compute_content_hash(content: str) -> str:
 async def _auto_fetch(url: str) -> tuple[str, str]:
     """URL'den içerik çeker. Returns (content, error_or_empty)."""
     try:
-        async with httpx.AsyncClient(timeout=FETCH_TIMEOUT_SECONDS, follow_redirects=True) as client:
+        async with httpx.AsyncClient(timeout=SNAPSHOT_FETCH_TIMEOUT, follow_redirects=True) as client:
             response = await client.get(url, headers={"User-Agent": "FECR-MISKIN/0.1 (+provenance)"})
             if response.status_code >= 400:
                 return "", f"HTTP {response.status_code}"
-            content_bytes = response.content[:MAX_CONTENT_BYTES]
+            content_bytes = response.content[:SNAPSHOT_MAX_BYTES]
             return content_bytes.decode("utf-8", errors="replace"), ""
     except (httpx.HTTPError, httpx.TimeoutException) as e:
         return "", f"{type(e).__name__}: {str(e)[:200]}"

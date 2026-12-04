@@ -11,7 +11,7 @@ Meta AI → Minimax → **ULTRA**:
 - **Kritik bug düzeltildi**: `app/main.py:26` audit router import ediyordu ama dosya yoktu → `app/routers/audit.py` eklendi.
 - Production hardening: security headers, rate limit (60/dk), Request-ID, DB health check, lifespan guard, pool tuning, CORS prod sıkılaştırma.
 - PII allowlist: `BER-`, `TAFEL-`, `REQ-` kurum kodları false positive değil.
-- Docker healthcheck, Dockerfile, .env.example, /ready endpoint eklendi.
+- Dockerfile + compose (dev/prod) healthcheck'leri readiness için `/ready` kullanır; `.env.example` eklendi.
 
 ## 11 Invariant
 
@@ -22,13 +22,13 @@ Kanonik numaralandırma — kodla birebir. Ayrıntılı davranış sözleşmesi:
 | # | Invariant | Kod (dosya:satır) | Doğrulayan test |
 |---|---|---|---|
 | 1 | PII minimization | `app/utils/pii.py:38-68`; `app/schemas/need.py:31-43`; `app/routers/needs.py:49-52` | `test_invariant_01_pii_minimization` |
-| 2 | Provenance | `app/utils/source.py:24-26,44-84`; `app/schemas/need.py:26` | `test_invariant_02_provenance` |
-| 3 | Deterministik durum makinesi | `app/services/state_machine.py:20-36,49-51` | `test_invariant_03_state_machine` |
+| 2 | Provenance | `app/utils/source.py:21-22,41-81`; `app/schemas/need.py:26` | `test_invariant_02_provenance` |
+| 3 | Deterministik durum makinesi | `app/services/state_machine.py:18-34,47-49` | `test_invariant_03_state_machine` |
 | 4 | Doğrulama bütünlüğü | `app/services/verification.py:16-34` | `test_invariant_04_verification_integrity` |
-| 5 | Tazelik | `app/services/state_machine.py:39-46`; `app/routers/reviews.py:27-39` | `test_invariant_05_freshness` |
-| 6 | İnsan kapısı | `app/routers/reviews.py:90-115`; `app/services/state_machine.py:49-51` | `test_invariant_06_human_gate` |
+| 5 | Tazelik | `app/services/state_machine.py:37-43`; `app/routers/reviews.py:28-40` | `test_invariant_05_freshness` |
+| 6 | İnsan kapısı | `app/routers/reviews.py:100-116`; `app/services/state_machine.py:47-49` | `test_invariant_06_human_gate` |
 | 7 | Kaynak URL zorunlu | `app/schemas/need.py:26`; `app/routers/needs.py:45-47` | `test_invariant_07_source_url_required` |
-| 8 | Idempotency | `app/utils/idempotency.py:13-61` | `test_invariant_08_idempotency` |
+| 8 | Idempotency | `app/utils/idempotency.py:14-59` | `test_invariant_08_idempotency` |
 | 9 | Demo izolasyonu | `app/routers/public.py:23,33-40` | `test_invariant_09_demo_isolation` |
 | 10 | Etki kanıtı | `app/routers/impact.py:40-51` | `test_invariant_10_impact_evidence` |
 | 11 | Partner guard | `app/schemas/organization.py:8-12`; `app/routers/organizations.py:24-37,73-78` | `test_invariant_11_partner_guard` |
@@ -85,7 +85,9 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 `requirements-dev.txt` test/lint araçlarını (pytest, ruff, bandit) ekler. `.env` içindeki
 `DATABASE_URL` host'tan `localhost:5432/fecr`'e bakmalıdır; `POSTGRES_*` değiştiyse kullanıcı/şifre/db
 adını orada da güncelle. Tam Docker yolunda compose `DATABASE_URL`'i `db:5432` olarak override eder;
-`POSTGRES_*` değişirse compose içindeki URL'yi de güncelle.
+`POSTGRES_*` değişirse compose içindeki URL'yi de güncelle. `FRESHNESS_DAYS` (gün),
+`IDEMPOTENCY_TTL_HOURS` (saat), `SNAPSHOT_FETCH_TIMEOUT` (sn) ve `SNAPSHOT_MAX_BYTES` (bayt)
+`.env`'den okunur; varsayılanlar 7 / 24 / 10 / 5242880.
 
 ### 4. Doğrulama
 
@@ -107,6 +109,12 @@ curl -fsS http://localhost:8000/health
 > **`/health` ile `/ready` farkı:** `/health` DB kapalıyken bile **HTTP 200** döner; gövdede
 > `"status":"degraded"`, `"db":"unreachable"` görünür. DB readiness için `/ready`
 > (veya `/health/ready`) kullan: DB yoksa **503** döner. `/health/live` dependency'siz 200'dür.
+> Dockerfile ve iki compose dosyasındaki API healthcheck'i `/ready` kullanır; `/health` yalnız
+> bilgi amaçlıdır.
+>
+> Üretimde (`ENV=production`) açılışta şema kapısı çalışır: Alembic sürümü head'de değilse veya
+> zorunlu tablo eksikse süreç açılmaz. Geliştirmede hata loglanır; API açılır ve
+> `/health/startup` **503** döner.
 
 DB'yi kapatıp bunu doğrulamak için:
 
@@ -155,7 +163,7 @@ Demo: `GET /public?include_demo=false` default. `is_demo=true` → UI'da DEMO DA
 ## Güvenlik
 
 - Security headers: HSTS, X-Frame-Options DENY, CSP (API'de `default-src 'none'`; `/docs` için Swagger CDN istisnası), X-Content-Type-Options
-- Rate limit: 60/dk IP, 429 + Retry-After
+- Rate limit: 60/dk IP (`/health*`, `/ready`, `/` hariç), 429 + Retry-After
 - Admin key prod guard, CORS prod `*` yasak
 - Okuma kapsamı: `X-Admin-Key` + `X-Organization-Id`; kurum dışı kayıt 404
 

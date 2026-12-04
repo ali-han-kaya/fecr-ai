@@ -1,7 +1,12 @@
-"""ULTRA DB — pool hardening, pre_ping, pool recycle, sağlık kontrolü."""
+"""ULTRA DB — pool hardening, pre_ping, pool recycle, sağlık ve şema kontrolü."""
+import asyncio
+from pathlib import Path
+
+from alembic.config import Config as AlembicConfig
+from alembic.script import ScriptDirectory
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 from sqlalchemy.orm import DeclarativeBase
-from sqlalchemy import text
 from .config import DATABASE_URL, IS_PROD
 
 # ULTRA: prod pool ayarları sıkı, dev rahat
@@ -17,6 +22,64 @@ SessionLocal = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSe
 
 class Base(DeclarativeBase):
     pass
+
+
+# Lifespan şema kapısı: DB erişimi + Alembic head + zorunlu tablolar.
+SCHEMA_CHECK_TIMEOUT_SECONDS = 10.0
+REQUIRED_TABLES = frozenset({
+    "alembic_version",
+    "audit_logs",
+    "human_reviews",
+    "idempotency_keys",
+    "impact_events",
+    "needs",
+    "organizations",
+    "reviewers",
+    "source_snapshots",
+    "verification_checks",
+})
+
+
+def _alembic_head() -> str | None:
+    """Diskteki Alembic head revizyonu; okunamazsa None (fail-closed)."""
+    try:
+        ini = Path(__file__).resolve().parent.parent / "alembic.ini"
+        config = AlembicConfig(str(ini))
+        config.set_main_option("script_location", str(ini.parent / "alembic"))
+        return ScriptDirectory.from_config(config).get_current_head()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+async def check_schema() -> tuple[bool, str]:
+    """Şema hazır mı? Ayrıntı sır içermez: durum + tablo/revizyon adları."""
+    try:
+        async with asyncio.timeout(SCHEMA_CHECK_TIMEOUT_SECONDS):
+            async with engine.connect() as conn:
+                result = await conn.execute(
+                    text(
+                        "SELECT tablename FROM pg_tables "
+                        "WHERE schemaname = ANY(current_schemas(false))"
+                    )
+                )
+                tables = set(result.scalars().all())
+                missing = sorted(REQUIRED_TABLES - tables)
+                if missing:
+                    return False, "missing_tables:" + ",".join(missing)
+                current = (
+                    await conn.execute(text("SELECT version_num FROM alembic_version"))
+                ).scalar_one_or_none()
+    except TimeoutError:
+        return False, "timeout"
+    except Exception as exc:  # noqa: BLE001
+        return False, f"schema_check_error:{type(exc).__name__}"
+
+    head = _alembic_head()
+    if head is None:
+        return False, "alembic_head_unreadable"
+    if current != head:
+        return False, f"migration_mismatch:db={current or 'none'},head={head}"
+    return True, "ok"
 
 
 async def get_db():
